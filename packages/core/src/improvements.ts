@@ -5,6 +5,7 @@ import { assertEvolutionProposal, assertSafeEvolutionTargetPath, detectSensitive
 import { assertAssetDirectory } from "./user-assets.js";
 
 export type ImprovementChange = Pick<EvolutionProposal, "targetPath" | "targetKind" | "operation" | "anchorHeading" | "beforeSnippet" | "afterSnippet" | "targetBaseDigest">;
+/** problem 描述现有规则/Skill 的不足与完善方案；evidence 支撑判断，changes 承载实际修改。 */
 export interface ImprovementInput { title: string; problem: string; evidence: EvolutionEvidence[]; changes: ImprovementChange[] }
 export type ImprovementStatus = "draft" | "queued" | "preparing" | "reviewing" | "checking" | "needs-input" | "ready" | "merged" | "closed";
 export interface ImprovementFile { path: string; before: string; after: string }
@@ -39,7 +40,7 @@ function bounded(value: unknown, name: string, max: number): string {
 /** 只接受捕获内容，不接受导入文件伪造的状态、审核结论、PR 或自动提交授权。 */
 export function parseImprovementInput(value: unknown): ImprovementInput {
   if (!record(value) || Buffer.byteLength(JSON.stringify(value)) > MAX_BYTES) throw new Error("改进包格式无效或超过 1 MiB");
-  const title = bounded(value.title, "标题", 120), problem = bounded(value.problem, "问题与原因", 12000);
+  const title = bounded(value.title, "标题", 120), problem = bounded(value.problem, "规则不足与完善方案", 12000);
   if (/[\r\n]/.test(title)) throw new Error("标题必须为单行");
   if (!Array.isArray(value.evidence) || !value.evidence.length || value.evidence.length > 30) throw new Error("至少提供一条脱敏依据");
   const evidence = value.evidence.map((item) => {

@@ -11,7 +11,7 @@ const roles = [["product-pm", "pm"], ["ui-design", "ui"], ["3d-art", "art3d"], [
 for (const [role, prefix] of roles) {
   const name = `${prefix}-evolution-capture`, dir = path.join(root, `plugins/zhishu-${role}/skills/${name}`);
   const files = {
-    "SKILL.md": `---\nname: ${name}\ndescription: 用户要求将开发、产品或设计中已经验证的可复用经验沉淀到智枢时，核对最新共享规则与 Skill，形成一个主题的多文件改进包；按用户授权保存草稿或排队创建 PR，交由独立 AI 审核同步和人工合并。\nmetadata:\n  title: 开发经验沉淀\n  version: "${version}"\n  role: ${role}\n  rulepacks:\n    - common\n---\n\n<!-- 由 workflows/evolution-capture.md 生成；修改来源后运行 scripts/generate-evolution-skills.mjs。 -->\n\n${body}`,
+    "SKILL.md": `---\nname: ${name}\ndescription: 用户要求把现有规则或 Skill 的不足、完善建议及可复用开发经验沉淀到智枢时，核对最新原文，说明不足、完善理由与实际修改，形成一个主题的多文件改进包；按用户授权保存草稿或排队创建 PR，交由独立 AI 审核同步和人工合并。\nmetadata:\n  title: 开发经验沉淀\n  version: "${version}"\n  role: ${role}\n  rulepacks:\n    - common\n---\n\n<!-- 由 workflows/evolution-capture.md 生成；修改来源后运行 scripts/generate-evolution-skills.mjs。 -->\n\n${body}`,
     "agents/openai.yaml": 'interface:\n  display_name: "开发经验沉淀"\n  short_description: "形成多文件改进包，独立 AI 审核同步后由用户审阅 PR"\n  icon_small: "./assets/icon.svg"\n  icon_large: "./assets/icon.svg"\n  brand_color: "#1D4ED8"\n',
     "assets/icon.svg": icon,
   };
