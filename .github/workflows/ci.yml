@@ -49,6 +49,8 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
       - name: 核对版本并打包权威规则源
         shell: bash
         run: |
@@ -56,7 +58,9 @@ jobs:
           node scripts/create-release-manifest.mjs "$GITHUB_REF_NAME" "$(git rev-parse HEAD)"
           tar -czf zhishu-rulepacks.tar.gz zhishu-release.json LICENSE rulepacks
           tar -czf zhishu-plugins.tar.gz zhishu-release.json LICENSE plugins
-      - name: 发布规则包 Release
+          npm pack --workspace zhishu --pack-destination .
+          sha256sum zhishu-rulepacks.tar.gz zhishu-plugins.tar.gz "zhishu-${GITHUB_REF_NAME#v}.tgz" > SHA256SUMS.txt
+      - name: 发布规则、插件与 CLI Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" zhishu-rulepacks.tar.gz zhishu-plugins.tar.gz --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" zhishu-rulepacks.tar.gz zhishu-plugins.tar.gz "zhishu-${GITHUB_REF_NAME#v}.tgz" SHA256SUMS.txt --verify-tag --latest --title "智枢规则、插件与 CLI ${GITHUB_REF_NAME#v}" --notes-file "packages/cli/RELEASE-${GITHUB_REF_NAME#v}.md"

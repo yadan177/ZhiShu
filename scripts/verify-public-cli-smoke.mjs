@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -10,7 +11,9 @@ import { requiresBundledLicense } from "./release-policy.mjs";
 const repository = fileURLToPath(new URL("../", import.meta.url));
 const packageInfo = JSON.parse(await readFile(path.join(repository, "packages/cli/package.json"), "utf8"));
 const fromNpm = process.argv.includes("--from-npm");
-const expectedVersion = process.argv.slice(2).find((argument) => argument !== "--from-npm") ?? packageInfo.version;
+const fromRelease = process.argv.includes("--from-release");
+assert.ok(!(fromNpm && fromRelease), "npm 与 GitHub Release 安装模式不能同时使用");
+const expectedVersion = process.argv.slice(2).find((argument) => !["--from-npm", "--from-release"].includes(argument)) ?? packageInfo.version;
 if (!/^\d+\.\d+\.\d+$/.test(expectedVersion)) {
   throw new Error("需要稳定版号，例如 0.1.0");
 }
@@ -22,13 +25,33 @@ function run(executable, args, cwd = repository) {
 }
 
 const npmCli = process.env.npm_execpath;
-assert.ok(npmCli, "请通过 npm run smoke:public 或 npm run smoke:npm 启动");
+assert.ok(npmCli, "请通过 npm run smoke:public、smoke:release 或 smoke:npm 启动");
 const root = await mkdtemp(path.join(os.tmpdir(), "zhishu-public-smoke-"));
 
 try {
   const install = path.join(root, "installed");
   if (fromNpm) {
     run(process.execPath, [npmCli, "install", "--prefix", install, `zhishu@${expectedVersion}`, "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-online"]);
+  } else if (fromRelease) {
+    const tag = `v${expectedVersion}`, filename = `zhishu-${expectedVersion}.tgz`;
+    const response = await fetch(`https://api.github.com/repos/yadan177/ZhiShu/releases/tags/${tag}`, { signal: AbortSignal.timeout(30_000) });
+    assert.equal(response.status, 200, "CLI Release 查询失败");
+    const release = await response.json();
+    assert.equal(release.tag_name, tag);
+    assert.ok(!release.draft && !release.prerelease, "CLI 必须来自正式稳定版 Release");
+    const asset = release.assets?.find((item) => item.name === filename);
+    assert.ok(asset, `Release 缺少 ${filename}`);
+    assert.equal(asset.browser_download_url, `https://github.com/yadan177/ZhiShu/releases/download/${tag}/${filename}`);
+    assert.match(asset.digest, /^sha256:[a-f0-9]{64}$/);
+    assert.ok(Number.isSafeInteger(asset.size) && asset.size > 0 && asset.size <= 50 * 1024 * 1024, "CLI 归档大小无效");
+    const download = await fetch(asset.browser_download_url, { signal: AbortSignal.timeout(60_000) });
+    assert.equal(download.status, 200, "CLI 归档下载失败");
+    const bytes = Buffer.from(await download.arrayBuffer());
+    assert.equal(bytes.length, asset.size);
+    assert.equal(`sha256:${createHash("sha256").update(bytes).digest("hex")}`, asset.digest, "CLI 归档 SHA-256 不一致");
+    const archive = path.join(root, filename);
+    await writeFile(archive, bytes);
+    run(process.execPath, [npmCli, "install", "--prefix", install, archive, "--ignore-scripts", "--no-audit", "--no-fund"]);
   } else {
     const packed = JSON.parse(run(process.execPath, [npmCli, "pack", "--workspace", "zhishu", "--pack-destination", root, "--json"]));
     const archive = path.join(root, packed[0].filename);
@@ -75,7 +98,7 @@ try {
     run(process.execPath, [cli, "update", project, "--apply"]);
     assert.deepEqual(JSON.parse(await readFile(path.join(project, ".agent-rules.lock.json"), "utf8")), lock);
     assert.match(run(process.execPath, [cli, "validate", project]), /验证通过/);
-    console.log(`${fixture.name}: ${fromNpm ? "npm 包与" : "本地打包 CLI 和"}公开 Release ${expectedVersion} 的同版本检查通过`);
+    console.log(`${fixture.name}: ${fromNpm ? "npm 包与" : fromRelease ? "正式 CLI 安装包与" : "本地打包 CLI 和"}公开 Release ${expectedVersion} 的同版本检查通过`);
   }
 } finally {
   await rm(root, { recursive: true, force: true });
