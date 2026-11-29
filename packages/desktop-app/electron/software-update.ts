@@ -6,6 +6,7 @@ import * as electronUpdater from "electron-updater";
 import { compareDesktopVersions, fetchDesktopRelease, matchesUpdateInfo, type DesktopRelease } from "./desktop-releases.ts";
 import {
   downloadVerifiedInstaller,
+  isTrustedDownloadUrl,
   prepareMacReplaceHelper,
   resolveMacAppTarget,
   verifyInstallerBeforeLaunch,
@@ -156,7 +157,7 @@ export class SoftwareUpdateService {
         });
       }
 
-      // 2. 方案二：具备 SHA-256 校验摘要（SHA256SUMS.txt 或 GitHub 资产摘要）即可走应用内下载校验与安装。
+      // 2. 国内清单或 GitHub 资产提供摘要，继续走同一应用内校验和安装流程。
       if (release.checksumUrl || release.assetDigest) {
         if (process.platform === "darwin") {
           const macTarget = await resolveMacAppTarget(process.execPath, os.homedir());
@@ -447,7 +448,7 @@ export class SoftwareUpdateService {
     } catch {
       throw new Error("软件下载地址格式无效");
     }
-    if (parsed.protocol !== "https:" || parsed.hostname !== "github.com") {
+    if (!isTrustedDownloadUrl(parsed.toString(), true)) {
       throw new Error("软件下载地址不在受信任的 HTTPS 来源范围内");
     }
     await shell.openExternal(parsed.toString());

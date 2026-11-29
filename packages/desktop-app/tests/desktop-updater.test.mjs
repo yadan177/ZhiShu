@@ -15,7 +15,7 @@ const {
   resolveMacAppTarget,
   verifyInstallerBeforeLaunch,
 } = require("../build/desktop-updater.cjs");
-const { fetchDesktopRelease } = require("../build/desktop-releases.cjs");
+const { fetchDesktopRelease, selectDomesticDesktopRelease } = require("../build/desktop-releases.cjs");
 const { createResilientFetcher, formatGitHubNetworkError } = require("../build/resilient-fetch.cjs");
 
 const sha256Hex = (data) => createHash("sha256").update(data).digest("hex");
@@ -47,6 +47,73 @@ function mockDownloadClock(t) {
 }
 
 const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+
+function domesticRelease(payload) {
+  return selectDomesticDesktopRelease({ schemaVersion: 1, version: "2.3.2", sourceCommit: "a".repeat(40), assets: [
+    { name: "ZhiShu-Desktop-2.3.2-macOS-arm64.dmg", size: payload.length, sha256: sha256Hex(payload) },
+  ] }, "darwin", "arm64");
+}
+
+test("国内下载或校验文件返回 404/429 时切换相同版本 GitHub 并保留校验", async (t) => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "zhishu-channel-fallback-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const payload = Buffer.from("official-desktop-bytes");
+  const release = domesticRelease(payload);
+  for (const status of [404, 429]) {
+    const urls = [];
+    const result = await downloadVerifiedInstaller({ release, cacheDir: path.join(root, String(status)), fetcher: async (url) => {
+      urls.push(url);
+      if (url.startsWith("https://zhishu.zhinaospace.cn/")) return new Response("unavailable", { status });
+      if (url === release.fallbackChecksumUrl) return new Response(`${sha256Hex(payload)}  ${release.installerName}\n`);
+      assert.equal(url, release.fallbackDownloadUrl);
+      return new Response(payload);
+    } });
+    assert.deepEqual(await readFile(result.filePath), payload);
+    assert.deepEqual(urls, [release.checksumUrl, release.fallbackChecksumUrl, release.fallbackDownloadUrl]);
+  }
+});
+
+test("国内流中断后清理半包再回退，损坏摘要和用户取消不启动备用请求", async (t) => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "zhishu-channel-stream-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const payload = Buffer.from("official-desktop-bytes");
+  const release = domesticRelease(payload);
+  const sums = `${sha256Hex(payload)}  ${release.installerName}\n`;
+  const urls = [];
+  const result = await downloadVerifiedInstaller({ release, cacheDir: path.join(root, "success"), fetcher: async (url) => {
+    urls.push(url);
+    if (url.endsWith("SHA256SUMS.txt")) return new Response(sums);
+    if (url === release.downloadUrl) return new Response(new ReadableStream({ pull(c) { c.error(new TypeError("fetch failed")); } }));
+    assert.equal(url, release.fallbackDownloadUrl);
+    return new Response(payload);
+  } });
+  assert.equal(result.sha256, sha256Hex(payload));
+  assert.deepEqual(await readdir(path.dirname(result.filePath)), [release.installerName]);
+  assert.deepEqual(urls, [release.checksumUrl, release.downloadUrl, release.fallbackChecksumUrl, release.fallbackDownloadUrl]);
+  for (const failure of ["hash", "cancel"]) {
+    const controller = new AbortController();
+    await assert.rejects(downloadVerifiedInstaller({ release, cacheDir: path.join(root, failure), signal: controller.signal, fetcher: async (url) => {
+      assert.ok(!url.includes("github.com"), "安全拒绝和用户取消不能触发备用请求");
+      if (failure === "cancel") controller.abort();
+      return new Response(`${"f".repeat(64)}  ${release.installerName}\n`);
+    } }), failure === "hash" ? /校验摘要与发布清单不一致/ : /取消|abort/i);
+    assert.deepEqual(await readdir(path.join(root, failure)), []);
+  }
+  await assert.rejects(downloadVerifiedInstaller({ release, cacheDir: path.join(root, "bad-fallback"), fetcher: async (url) => {
+    if (url === release.checksumUrl) return new Response("unavailable", { status: 503 });
+    if (url === release.fallbackChecksumUrl) return new Response(`${"e".repeat(64)}  ${release.installerName}\n`);
+    throw new Error("must reject conflicting fallback digest before file request");
+  } }), /校验摘要与发布清单不一致/);
+});
+
+test("国内受信任地址只允许固定主机、版本目录与对应文件名", () => {
+  const url = "https://zhishu.zhinaospace.cn/releases/desktop-v2.3.2/ZhiShu-Desktop-2.3.2-macOS-arm64.dmg";
+  assert.equal(isTrustedDownloadUrl(url, true), true);
+  for (const bad of [url.replace("https:", "http:"), url.replace(".cn/", ".cn.evil.test/"), url.replace(".cn/", ".cn:444/"),
+    url.replace("https://", "https://user:password@"), url.replace("desktop-v2.3.2", "desktop-v2.3.1"), `${url}?other=1`, `${url}#other`]) {
+    assert.equal(isTrustedDownloadUrl(bad, true), false, bad);
+  }
+});
 
 test("连接完成后，持续接收数据的下载跨过 25 秒仍能完成", async (t) => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "zhishu-updater-slow-")));
