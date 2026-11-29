@@ -34,13 +34,15 @@ export function renderImprovementPRBody(item: Improvement, files: ImprovementFil
     while (beforeEnd > start && afterEnd > start && before[beforeEnd - 1] === after[afterEnd - 1]) { beforeEnd--; afterEnd--; }
     const oldText = file.before ? before.slice(Math.max(0, start - 1), Math.min(before.length, beforeEnd + 1)).join("\n") : "（新增文件，无原文）";
     const newText = file.after ? after.slice(Math.max(0, start - 1), Math.min(after.length, afterEnd + 1)).join("\n") : "（删除文件）";
-    return `<details>\n<summary>${htmlText(file.path)}</summary>\n\n修改前：\n${fenced(oldText)}\n\n修改后：\n${fenced(newText)}\n\n</details>`;
+    return `<details>\n<summary>${htmlText(clipped(file.path, 180))}</summary>\n\n修改前：\n${fenced(oldText)}\n\n修改后：\n${fenced(newText)}\n\n</details>`;
   }).join("\n\n");
   const labels = { rules: "规则正文", skills: "Skill 执行步骤", indexes: "入口与索引", docs: "说明文档" };
   const reports = ([["AI 关联审核", item.review], ["独立复核", item.verification]] as const).filter((entry) => entry[1]).map(([name, report]) => {
     if (!report) return "";
-    const detail = `${report.summary}\n\n${report.coverage.map((coverage) => `- ${labels[coverage.area]}：${coverage.reason}\n  路径：${coverage.paths.join("、")}`).join("\n")}\n\n未解决问题\n${report.issues.length ? report.issues.map((issue) => `- ${issue}`).join("\n") : "无"}\n\n会话记录的待确认项\n${report.risks?.map((risk) => `- ${risk}`).join("\n") || "无额外事项"}`;
-    return `<details>\n<summary>${name}：${report.ready ? "建议通过" : "需要处理"}</summary>\n\n以下为会话阶段性报告，PR 与自动检查状态以主进程记录和 GitHub 检查页为准。\n\n${clipped(detail, 6000)}\n\n</details>`;
+    const coverage = report.coverage.map((entry) => `- ${labels[entry.area]}：${clipped(entry.reason, 400)}\n  路径：${entry.paths.slice(0, 3).map((file) => clipped(file, 150)).join("、")}${entry.paths.length > 3 ? `；另 ${entry.paths.length - 3} 条路径见客户端报告` : ""}`).join("\n");
+    // 各部分分别限长，不能让路径清单挤掉阻断问题或某一类关联结论。
+    const detail = `${clipped(report.summary, 600)}\n\n未解决问题\n${report.issues.length ? clipped(report.issues.map((issue) => `- ${issue}`).join("\n"), 1600) : "无"}\n\n会话记录的待确认项\n${clipped(report.risks?.map((risk) => `- ${risk}`).join("\n") || "无额外事项", 800)}\n\n关联核对\n${coverage}`;
+    return `<details>\n<summary>${name}：${report.ready ? "建议通过" : "需要处理"}</summary>\n\n以下为会话阶段性报告，PR 与自动检查状态以主进程记录和 GitHub 检查页为准。\n\n${detail}\n\n</details>`;
   }).join("\n\n");
   const evidence = item.evidence.map((entry) => `- **${entry.sourceLabel}**：${entry.summary}${entry.url ? `（${entry.url}）` : ""}`).join("\n");
   return `<!-- zhishu-improvement:${item.id} -->

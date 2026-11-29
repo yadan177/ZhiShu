@@ -77,11 +77,13 @@ test("PR 最终片段区分新增和删除，正文中的代码围栏不能截�
 });
 
 test("长篇依据和报告明确缩略，保留最终差异入口且不超过 GitHub 说明长度", () => {
- const report = {summary:"审核记录".repeat(1200),coverage:["rules","skills","indexes","docs"].map(area=>({area,reason:"核对理由".repeat(1500),paths:Array.from({length:200},(_,i)=>`rulepacks/demo/${i}-${"x".repeat(300)}.md`)})),issues:[],risks:["待核对内容".repeat(1000)],ready:true};
+ const report = {summary:"审核记录".repeat(1200),coverage:["rules","skills","indexes","docs"].map(area=>({area,reason:"核对理由".repeat(1500),paths:Array.from({length:200},(_,i)=>`rulepacks/demo/${i}-${"x".repeat(300)}.md`)})),issues:["必须补齐原条文的完善依据"],risks:["仍需核对工具限制", "待核对内容".repeat(1000)],ready:false};
  const files=Array.from({length:100},(_,i)=>({path:`rulepacks/demo/${i}-${"p".repeat(300)}.md`,before:"原条款\n".repeat(100),after:"完善条款\n".repeat(100)}));
  const body=renderImprovementPRBody({id:"imp-"+"a".repeat(24),problem:"规则不足".repeat(3000),evidence:Array.from({length:30},()=>({sourceLabel:"条文对照",summary:"完善依据".repeat(1500)})),changes:[],review:report,verification:report},files,true);
  assert.ok(body.length<60000);
  assert.ok(body.includes("已缩略") && body.includes("更改 / Files changed") && body.includes("100 个文件"));
+ assert.ok(body.includes("必须补齐原条文的完善依据") && body.includes("仍需核对工具限制"));
+ for(const area of ["规则正文", "Skill 执行步骤", "入口与索引", "说明文档"]) assert.ok(body.includes(area));
 });
 test("创建 PR 响应丢失后先查询，同一树不重复提交或重复创建", async () => {
  const f = await fixture({ lostResponse: true }); try { const item = { ...f.item, ...await f.library.prepare(f.item) }, files = await f.library.files(item.workspace, item.baseCommit); await assert.rejects(f.library.publish(item, files, false), /timeout/); assert.equal((await f.library.publish(item, files, false)).number, 29); assert.equal(f.calls.filter((c) => c.args[1] === "create").length, 1); assert.equal(f.calls.filter((c) => c.args[1]?.endsWith("/git/commits") && c.args.includes("POST")).length, 1); } finally { await rm(f.root, { recursive: true, force: true }); }
