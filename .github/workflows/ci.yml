@@ -60,7 +60,7 @@ jobs:
           tar -czf zhishu-plugins.tar.gz zhishu-release.json LICENSE plugins
           npm pack --workspace zhishu --pack-destination .
           sha256sum zhishu-rulepacks.tar.gz zhishu-plugins.tar.gz "zhishu-${GITHUB_REF_NAME#v}.tgz" > SHA256SUMS.txt
-      - name: 发布规则包 Release
+      - name: 发布规则、插件与 CLI Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" zhishu-rulepacks.tar.gz zhishu-plugins.tar.gz "zhishu-${GITHUB_REF_NAME#v}.tgz" SHA256SUMS.txt --verify-tag --latest --title "智枢规则、插件与 CLI ${GITHUB_REF_NAME#v}" --notes-file "packages/cli/RELEASE-${GITHUB_REF_NAME#v}.md"
