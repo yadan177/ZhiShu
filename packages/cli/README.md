@@ -7,7 +7,7 @@
 ## 首次安装与校验
 
 ```bash
-npm install -g zhishu
+npm install -g https://github.com/yadan177/ZhiShu/releases/download/v2.2.0/zhishu-2.2.0.tgz
 zhishu detect /absolute/path/to/project
 zhishu init /absolute/path/to/project --targets codex,antigravity,trae --rulepacks common,typescript,ui-design
 zhishu validate /absolute/path/to/project
@@ -30,7 +30,7 @@ zhishu uninstall /absolute/path/to/project --apply
 
 ## 规则进化（`zhishu evolve`）
 
-本轮 `propose/packages` 尚未发布到 npm；源码验收先在仓库根目录运行 `npm run build`，再用 `node packages/cli/dist/index.js evolve ...` 代替下方 `zhishu evolve ...`。既有已安装 CLI 不会自动获得新命令；仍可使用新客户端的 JSON 导入入口。
+`propose/packages` 包含在 `2.2.0` CLI 安装包中。上方命令安装 GitHub Release 的正式包；npm registry 为独立发布渠道，仅在 `npm view zhishu@2.2.0 version` 返回对应版本后使用 `npm install -g zhishu@2.2.0`。源码验收可运行 `npm run build` 后使用 `node packages/cli/dist/index.js evolve ...`。既有已安装 CLI 需显式更新；客户端也可导入 JSON。
 
 ```bash
 # 一个主题包含多个规则 / Skill 的实际修改
