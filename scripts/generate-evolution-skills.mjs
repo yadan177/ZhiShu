@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const check = process.argv.includes("--check");
 const version = JSON.parse(await readFile(path.join(root, "package.json"), "utf8")).version;
-const body = await readFile(path.join(root, "workflows/evolution-capture.md"), "utf8");
+const body = (await readFile(path.join(root, "workflows/evolution-capture.md"), "utf8")).replace(/\r\n/g, "\n");
 const icon = await readFile(path.join(root, "plugins/zhishu-fullstack-dev/skills/fs-evolution-capture/assets/icon.svg"));
 const roles = [["product-pm", "pm"], ["ui-design", "ui"], ["3d-art", "art3d"], ["ta-vfx", "ta"], ["unity-dev", "unity"], ["fullstack-dev", "fs"]];
 for (const [role, prefix] of roles) {
@@ -17,7 +17,12 @@ for (const [role, prefix] of roles) {
   };
   for (const [file, content] of Object.entries(files)) {
     const target = path.join(dir, file);
-    if (check) assert.deepEqual(await readFile(target), Buffer.from(content), `沉淀 Skill 已过期：${name}/${file}`);
+    if (check) {
+      const actual = await readFile(target);
+      // Git 在 Windows 检出文本时可能转换为 CRLF；只归一化文本换行，图标仍逐字节核对。
+      if (typeof content === "string") assert.equal(actual.toString("utf8").replace(/\r\n/g, "\n"), content, `沉淀 Skill 已过期：${name}/${file}`);
+      else assert.deepEqual(actual, content, `沉淀 Skill 已过期：${name}/${file}`);
+    }
     else { await mkdir(path.dirname(target), { recursive: true }); await writeFile(target, content); }
   }
 }

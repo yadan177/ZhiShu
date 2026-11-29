@@ -23,7 +23,7 @@
     "smoke:public": "npm run build && node scripts/verify-public-cli-smoke.mjs",
     "smoke:npm": "node scripts/verify-public-cli-smoke.mjs --from-npm",
     "manifests": "node scripts/generate-rulepack-manifests.mjs",
-    "test": "npm run test --workspaces --if-present && node --test scripts/tests/cli-e2e.test.mjs scripts/tests/evolution-cli-e2e.test.mjs scripts/tests/remote-cli-e2e.test.mjs scripts/tests/package-install.test.mjs scripts/tests/rulepacks-validation.test.mjs scripts/tests/consistency-validation.test.mjs scripts/tests/release-manifest.test.mjs scripts/tests/publication-gates.test.mjs scripts/tests/figma-audit.test.mjs",
+    "test": "npm run test --workspaces --if-present && node --test scripts/tests/cli-e2e.test.mjs scripts/tests/evolution-cli-e2e.test.mjs scripts/tests/remote-cli-e2e.test.mjs scripts/tests/package-install.test.mjs scripts/tests/rulepacks-validation.test.mjs scripts/tests/consistency-validation.test.mjs scripts/tests/release-manifest.test.mjs scripts/tests/publication-gates.test.mjs scripts/tests/figma-audit.test.mjs scripts/tests/generate-evolution-skills.test.mjs",
     "typecheck": "npm run typecheck --workspace @zhishu/core && npm run build --workspace @zhishu/core && npm run typecheck --workspace @zhishu/adapter-codex && npm run build --workspace @zhishu/adapter-codex && npm run typecheck --workspace zhishu",
     "validate": "npm run check"
   },
