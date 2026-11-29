@@ -36,6 +36,114 @@ function makeRelease(version, installerName, payload, opts = {}) {
   };
 }
 
+function mockDownloadClock(t) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  // 原生 AbortSignal.timeout 使用内部时钟；将它纳入同一个测试时钟，以复现旧版跨正文持续计时。
+  t.mock.method(AbortSignal, "timeout", (delay) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException("fixture timeout", "TimeoutError")), delay);
+    return controller.signal;
+  });
+}
+
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+
+test("连接完成后，持续接收数据的下载跨过 25 秒仍能完成", async (t) => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "zhishu-updater-slow-")));
+  const caller = new AbortController();
+  let downloading;
+  t.after(async () => { caller.abort(); await downloading?.catch(() => {}); await rm(root, { recursive: true, force: true }); });
+  mockDownloadClock(t);
+  const payload = Buffer.from("slow-but-progressing-download");
+  const release = makeRelease("2.3.1", "ZhiShu-Desktop-2.3.1-macOS-arm64.dmg", payload, { withChecksumUrl: false });
+  let body, requestSignal, receivedHeaders;
+  const headers = new Promise((resolve) => { receivedHeaders = resolve; });
+  downloading = downloadVerifiedInstaller({ release, cacheDir: root, signal: caller.signal, fetcher: async (_url, init) => {
+    requestSignal = init.signal;
+    const stream = new ReadableStream({ start(controller) {
+      body = controller;
+      requestSignal.addEventListener("abort", () => { try { controller.error(requestSignal.reason); } catch {} }, { once: true });
+    } });
+    receivedHeaders();
+    return new Response(stream);
+  } });
+  downloading.catch(() => {});
+  await headers; await nextTurn();
+  t.mock.timers.tick(25_001);
+  assert.equal(requestSignal.aborted, false, "响应头完成后，连接超时不能中断正文");
+  body.enqueue(payload.subarray(0, 10)); await nextTurn();
+  t.mock.timers.tick(25_001);
+  body.enqueue(payload.subarray(10)); body.close();
+  const result = await downloading;
+  assert.equal(result.sha256, sha256Hex(payload));
+  assert.deepEqual(await readFile(result.filePath), payload);
+});
+
+test("连接未返回响应头时仍按 25 秒期限中断", async (t) => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "zhishu-updater-connect-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  mockDownloadClock(t);
+  const release = makeRelease("2.3.1", "ZhiShu-Desktop-2.3.1-macOS-arm64.dmg", Buffer.from("payload"), { withChecksumUrl: false });
+  let connecting;
+  const started = new Promise((resolve) => { connecting = resolve; });
+  const downloading = downloadVerifiedInstaller({ release, cacheDir: root, fetcher: (_url, init) => new Promise((_resolve, reject) => {
+    init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }); connecting();
+  }) });
+  const rejected = assert.rejects(downloading, { name: "TimeoutError" });
+  await started; t.mock.timers.tick(25_001); await rejected;
+  assert.deepEqual(await readdir(root), []);
+});
+
+test("响应头完成后用户取消仍传递到下载请求并清理残留", async (t) => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "zhishu-updater-stream-cancel-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const caller = new AbortController();
+  const release = makeRelease("2.3.1", "ZhiShu-Desktop-2.3.1-macOS-arm64.dmg", Buffer.from("payload"), { withChecksumUrl: false });
+  let requestSignal, receivedHeaders;
+  const headers = new Promise((resolve) => { receivedHeaders = resolve; });
+  const downloading = downloadVerifiedInstaller({ release, cacheDir: root, signal: caller.signal, fetcher: async (_url, init) => {
+    requestSignal = init.signal;
+    const stream = new ReadableStream({ start(controller) {
+      requestSignal.addEventListener("abort", () => controller.error(requestSignal.reason), { once: true });
+    } });
+    receivedHeaders(); return new Response(stream);
+  } });
+  const rejected = assert.rejects(downloading, /取消|abort/i);
+  await headers; await nextTurn(); caller.abort(); await rejected;
+  assert.equal(requestSignal.aborted, true);
+  assert.deepEqual(await readdir(root), []);
+});
+
+test("校验清单正文停滞时按空闲期限中断并关闭流", async (t) => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "zhishu-updater-checksum-idle-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  mockDownloadClock(t);
+  const release = makeRelease("2.3.1", "ZhiShu-Desktop-2.3.1-macOS-arm64.dmg", Buffer.from("payload"));
+  let receivedHeaders, cancelled = false;
+  const headers = new Promise((resolve) => { receivedHeaders = resolve; });
+  const downloading = downloadVerifiedInstaller({ release, cacheDir: root, fetcher: async (url) => {
+    assert.equal(url, release.checksumUrl);
+    receivedHeaders(); return new Response(new ReadableStream({ cancel() { cancelled = true; } }));
+  } });
+  const rejected = assert.rejects(downloading, /长时间|超时/);
+  await headers; await nextTurn(); t.mock.timers.tick(45_001); await rejected;
+  assert.equal(cancelled, true);
+  assert.deepEqual(await readdir(root), []);
+});
+
+test("校验清单超过 64 KiB 时立即停止读取", async (t) => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "zhishu-updater-checksum-limit-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const release = makeRelease("2.3.1", "ZhiShu-Desktop-2.3.1-macOS-arm64.dmg", Buffer.from("payload"));
+  let cancelled = false;
+  await assert.rejects(downloadVerifiedInstaller({ release, cacheDir: root, fetcher: async (url) => {
+    assert.equal(url, release.checksumUrl);
+    return new Response(new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(65 * 1024)); }, cancel() { cancelled = true; } }));
+  } }), /校验清单体积异常/);
+  assert.equal(cancelled, true);
+  assert.deepEqual(await readdir(root), []);
+});
+
 test("SHA256SUMS 解析与受信任下载域名规则严格生效", () => {
   const hash = "a".repeat(64);
   const content = [
