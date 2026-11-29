@@ -1,8 +1,8 @@
 # 智枢 CLI（zhishu）
 
-`zhishu`（`2.1.0`）是 **智枢（ZhiShu）** 的命令行工具，负责为多技术栈 / 多岗位项目检测、安装、检查、差异更新、中断恢复和安全卸载共享 AI 工程规则，并提供 `zhishu evolve` 规则自动进化子命令与智枢桌面端协同。规则正文固定在各项目 Git 的 `.agent-rules/` 与共享 `AGENTS.md` 受控区块中，不绑定单一编辑器。完整产品定位见 [智枢产品需求文档](../../项目文档/产品文档/智枢-产品需求文档.md)。
+`zhishu`（`2.2.0`）是 **智枢（ZhiShu）** 的命令行工具，负责为多技术栈 / 多岗位项目检测、安装、检查、差异更新、中断恢复和安全卸载共享 AI 工程规则，并提供 `zhishu evolve` 规则自动进化子命令与智枢桌面端协同。规则正文固定在各项目 Git 的 `.agent-rules/` 与共享 `AGENTS.md` 受控区块中，不绑定单一编辑器。完整产品定位见 [智枢产品需求文档](../../项目文档/产品文档/智枢-产品需求文档.md)。
 
-环境要求：Node.js 22 或更高版本，以及访问 GitHub Release 的网络。
+环境要求：Node.js 22 或更高版本；默认远程源需要访问 GitHub Release，已有依赖与本地 `--source-workspace` 规则源可离线操作。
 
 ## 首次安装与校验
 
@@ -28,25 +28,20 @@ zhishu uninstall /absolute/path/to/project --apply
 
 `check`、`diff` 与不带 `--apply` 的 `update` / `uninstall` / `recover` 均只读预览；`.agent-rules/overrides.md` 与项目非受管文件始终保留。
 
-## 规则自动进化（`zhishu evolve`）
+## 规则进化（`zhishu evolve`）
+
+本轮 `propose/packages` 尚未发布到 npm；源码验收先在仓库根目录运行 `npm run build`，再用 `node packages/cli/dist/index.js evolve ...` 代替下方 `zhishu evolve ...`。既有已安装 CLI 不会自动获得新命令；仍可使用新客户端的 JSON 导入入口。
 
 ```bash
-# 投递脱敏原子提案至本机智枢桌面端「规则进化」收件箱
-zhishu evolve capture \
-  --title "规范标题" \
-  --target-kind rule \
-  --target-path "rulepacks/common/entry.md" \
-  --anchor "## 工作准则" \
-  --op add-item \
-  --after "- 脱敏后的原子增量条款" \
-  --evidence "会话纠偏依据"
-
-# 查看待审列表、跨项目只读扫描、预览增量 Diff、显式批准原子写入与导出补丁
-zhishu evolve list --status pending
-zhishu evolve scan-overrides /path/to/project-a /path/to/project-b --source-workspace /path/to/ZhiShu
-zhishu evolve preview <proposal-id> --source-workspace /path/to/ZhiShu
-zhishu evolve apply <proposal-id> --source-workspace /path/to/ZhiShu --apply
-zhishu evolve export <proposal-id> --out /tmp/evolution.patch
+# 一个主题包含多个规则 / Skill 的实际修改
+zhishu evolve propose --from-json /path/to/improvement.json
+# 显式排队创建初稿 PR、独立 AI 审核并更新同一 PR
+zhishu evolve propose --from-json /path/to/improvement.json --submit-pr
+zhishu evolve packages --json
 ```
+
+输入为 `title`、`problem`、`evidence` 与 `changes[]`，见 [改进包契约](../../schemas/improvement.schema.json) 和 [统一捕获工作流](../../workflows/evolution-capture.md)。每条修改含真实目标、精确锚点和前后片段；运行成功仅表示保存或排队。客户端打开后执行审核，需 Git / 已登录的 `gh` / 可用的 Codex CLI；不会自动合并或发布。未加 `--submit-pr` 保持草稿；导入文件的伪造状态或授权不会触发提交。
+
+旧版原子提案的 `capture/list/scan-overrides/recheck/preview/apply/reject/reopen/export` 保留供开发诊断，客户端历史记录只读。当前无 `source`、`asset`、`evolve watch` 或强制修复命令。模型结论、本地内容检查、GitHub CI、人工合并与正式发布分别确认。
 
 完整说明见 [安装与更新指南](../../项目文档/技术文档/安装与更新指南.md)。源码与问题反馈：[ZhiShu](https://github.com/yadan177/ZhiShu)。

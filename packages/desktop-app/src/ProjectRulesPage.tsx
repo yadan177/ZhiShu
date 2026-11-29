@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   Check,
   CheckCircle,
-  FolderOpen,
   Sparkle,
   WarningCircle,
   Wrench,
@@ -22,23 +21,17 @@ import {
   rulePackDisplayName,
 } from "./copy";
 import type {
-  AssetSourceRecord,
   PlatformChoice,
   ProjectStatus,
   RegisteredProject,
   RuleMode,
   UpdateCheck,
-  WorkspaceSourceInfo,
 } from "./types";
 
 interface ProjectRulesPageProps {
   projects: RegisteredProject[];
-  sources: AssetSourceRecord[];
-  enterpriseRequiredPacks: ReadonlySet<string>;
   status?: ProjectStatus;
   mode: RuleMode;
-  sourceKind: "github" | "workspace";
-  workspaceSource?: WorkspaceSourceInfo;
   selectedRulepacks: string[];
   selectedTargets: PlatformChoice[];
   updateCheck?: UpdateCheck;
@@ -50,9 +43,6 @@ interface ProjectRulesPageProps {
   onRefreshProject: () => void;
   onSelectProject: (root: string) => void;
   onChangeMode: (mode: RuleMode) => void;
-  onChangeSourceKind: (kind: "github" | "workspace") => void;
-  onSelectRegisteredSource: (source: AssetSourceRecord) => void;
-  onChooseWorkspaceSource: () => void;
   onToggleRulepack: (packId: string) => void;
   onApplyRecommendation: () => void;
   onToggleTarget: (target: PlatformChoice) => void;
@@ -69,12 +59,8 @@ function projectName(root: string): string {
 
 export function ProjectRulesPage({
   projects,
-  sources,
-  enterpriseRequiredPacks,
   status,
   mode,
-  sourceKind,
-  workspaceSource,
   selectedRulepacks,
   selectedTargets,
   updateCheck,
@@ -86,9 +72,6 @@ export function ProjectRulesPage({
   onRefreshProject,
   onSelectProject,
   onChangeMode,
-  onChangeSourceKind,
-  onSelectRegisteredSource,
-  onChooseWorkspaceSource,
   onToggleRulepack,
   onApplyRecommendation,
   onToggleTarget,
@@ -98,53 +81,10 @@ export function ProjectRulesPage({
   onPreviewRepair,
   onPreviewForceUninstall,
 }: ProjectRulesPageProps) {
-  const effectiveSourceType = mode === "install" ? sourceKind : status?.sourceType ?? "github";
-  const workspacePackIds = useMemo(
-    () => (workspaceSource ? new Set(workspaceSource.packs.map((pack) => pack.id)) : undefined),
-    [workspaceSource],
-  );
-  const implicitDeps = useMemo(
-    () => resolveImplicitDependencies(selectedRulepacks, workspaceSource?.packs),
-    [selectedRulepacks, workspaceSource],
-  );
-
-  // 动态收集来自本地/私有规则源、已装项目或企业必选的自定义规则包（官方 20 包目录之外）
-  const extraRulepacks = useMemo(() => {
-    const extraIds = new Set<string>();
-    const depMap = new Map<string, readonly string[]>();
-    if (workspaceSource) {
-      for (const pack of workspaceSource.packs) {
-        if (!RULEPACK_BY_ID[pack.id]) {
-          extraIds.add(pack.id);
-          depMap.set(pack.id, pack.dependencies);
-        }
-      }
-    }
-    for (const id of status?.rulepacks ?? []) {
-      if (!RULEPACK_BY_ID[id]) extraIds.add(id);
-    }
-    for (const id of selectedRulepacks) {
-      if (!RULEPACK_BY_ID[id]) extraIds.add(id);
-    }
-    for (const id of enterpriseRequiredPacks) {
-      if (!RULEPACK_BY_ID[id]) extraIds.add(id);
-    }
-    return [...extraIds].sort().map((id) => ({
-      id,
-      name: id,
-      dependencies: depMap.get(id) ?? [],
-    }));
-  }, [workspaceSource, status, selectedRulepacks, enterpriseRequiredPacks]);
-
-  const isPackAvailable = (packId: string): boolean => {
-    if (effectiveSourceType === "workspace") {
-      if (mode === "install") {
-        return workspacePackIds ? workspacePackIds.has(packId) : false;
-      }
-      return true;
-    }
-    return Boolean(RULEPACK_BY_ID[packId]);
-  };
+  const implicitDeps = useMemo(() => resolveImplicitDependencies(selectedRulepacks), [selectedRulepacks]);
+  const extraRulepacks = useMemo(() => [...new Set([...(status?.rulepacks ?? []), ...selectedRulepacks])]
+    .filter((id) => !RULEPACK_BY_ID[id]).map((id) => ({ id, name: id, dependencies: [] as string[] })), [status, selectedRulepacks]);
+  const isPackAvailable = (packId: string): boolean => Boolean(RULEPACK_BY_ID[packId]);
 
   const interrupted = (status?.interruptedTransactions.length ?? 0) > 0;
   const hasOrphanLock = Boolean(status && !status.installed && status.issues.length > 0);
@@ -156,8 +96,7 @@ export function ProjectRulesPage({
     hasOrphanLock ||
     interrupted ||
     selectedRulepacks.length === 0 ||
-    selectedTargets.length === 0 ||
-    (sourceKind === "workspace" && !workspaceSource);
+    selectedTargets.length === 0;
   const updateDisabled =
     busy ||
     !status ||
@@ -198,10 +137,10 @@ export function ProjectRulesPage({
     disabledAll: boolean,
   ) => {
     const available = isPackAvailable(pack.id);
-    const requiredByEnterprise = enterpriseRequiredPacks.has(pack.id) && available;
+
     const selected = selectedRulepacks.includes(pack.id);
     const implicit = !selected && implicitDeps.has(pack.id);
-    const disabled = disabledAll || !available || requiredByEnterprise;
+    const disabled = disabledAll || !available;
     return (
       <button
         type="button"
@@ -212,9 +151,7 @@ export function ProjectRulesPage({
         disabled={disabled}
         onClick={() => onToggleRulepack(pack.id)}
         title={
-          requiredByEnterprise
-            ? "由企业源声明为必选规范，自动锁定"
-            : pack.dependencies.length
+          pack.dependencies.length
               ? `依赖：${pack.dependencies.join(", ")}`
               : pack.id
         }
@@ -225,8 +162,8 @@ export function ProjectRulesPage({
         <span className="rulepack-item-body">
           <span className="rulepack-item-top">
             <span className="rulepack-item-name">{pack.name}</span>
-            {requiredByEnterprise && <span className="badge badge--enterprise">企业必选</span>}
-            {!requiredByEnterprise && implicit && <span className="badge badge--brand">自动依赖</span>}
+
+            {implicit && <span className="badge badge--brand">自动依赖</span>}
             {!available && <span className="badge badge--muted">未包含</span>}
           </span>
           <span className="rulepack-item-id">{pack.id}</span>
@@ -390,8 +327,8 @@ export function ProjectRulesPage({
               {status.installed && (
                 <>
                   {status.sourceType && (
-                    <span className={`badge ${status.sourceType === "workspace" ? "badge--enterprise" : "badge--brand"}`}>
-                      {status.sourceType === "workspace" ? APP_COPY.sources.workspace : APP_COPY.sources.github}
+                    <span className={"badge badge--brand"}>
+                      智枢规则库
                     </span>
                   )}
                   {status.version && <span className="badge badge--muted">{status.version}</span>}
@@ -470,94 +407,7 @@ export function ProjectRulesPage({
 
         {mode === "install" && (
           <>
-            <section className="surface-card">
-              <div className="card-header">
-                <h2>规则来源</h2>
-                <div className="segmented" role="radiogroup" aria-label="规则来源">
-                  <button
-                    type="button"
-                    className={sourceKind === "github" ? "active" : ""}
-                    disabled={busy || !!status?.installed || interrupted}
-                    onClick={() => onChangeSourceKind("github")}
-                  >
-                    {APP_COPY.sources.github}
-                  </button>
-                  <button
-                    type="button"
-                    className={sourceKind === "workspace" ? "active" : ""}
-                    disabled={busy || !!status?.installed || interrupted}
-                    onClick={() => onChangeSourceKind("workspace")}
-                  >
-                    {APP_COPY.sources.workspace}
-                  </button>
-                </div>
-              </div>
-              <div className="source-row">
-                {sources.filter((src) => src.access === "local" || src.access === "git").length > 0 && (
-                  <div className="dropdown-field">
-                    <span>已注册源</span>
-                    <Dropdown
-                      label="切换已注册来源"
-                      value={
-                        sourceKind === "github"
-                          ? "zhishu-official"
-                          : sources.find(
-                              (s) =>
-                                (s.access === "local" && s.location === workspaceSource?.root) ||
-                                (s.access === "git" && s.localCheckoutPath === workspaceSource?.root),
-                            )?.id
-                      }
-                      disabled={busy || !!status?.installed || interrupted}
-                      placeholder="选择已注册来源"
-                      onChange={(id) => {
-                        const chosen = sources.find((item) => item.id === id);
-                        if (chosen) onSelectRegisteredSource(chosen);
-                      }}
-                      options={sources.map((s) => {
-                        const unsyncedGit = s.access === "git" && !s.localCheckoutPath;
-                        return {
-                          value: s.id,
-                          label: `${s.name}（${s.tier === "enterprise" ? "企业" : s.tier === "personal" ? "个人" : "官方"}${unsyncedGit ? " · 未同步" : ""}）`,
-                          description: unsyncedGit ? "请先在「来源管理」完成同步后再选用" : s.location,
-                          disabled: unsyncedGit,
-                        };
-                      })}
-                    />
-                  </div>
-                )}
-                {sourceKind === "github" ? (
-                  <>
-                    <span className="badge badge--brand">GitHub Release</span>
-                    <span className="mono-inline">yadan177/ZhiShu</span>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={onChooseWorkspaceSource}
-                      disabled={busy || !!status?.installed || interrupted}
-                    >
-                      <FolderOpen size={15} aria-hidden="true" />
-                      {APP_COPY.actions.chooseWorkspaceSource}
-                    </button>
-                    {workspaceSource ? (
-                      <>
-                        <span className="badge badge--success">{workspaceSource.packs.length} 个可用规则包</span>
-                        <span className="mono-inline" title={workspaceSource.root}>
-                          {workspaceSource.root}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="badge badge--warning">尚未选择本地规则源目录</span>
-                    )}
-                  </>
-                )}
-                {enterpriseRequiredPacks.size > 0 && (
-                  <span className="badge badge--enterprise">叠加企业必选 · {enterpriseRequiredPacks.size} 项</span>
-                )}
-              </div>
-            </section>
+            <div className="rule-library-meta"><span className="badge badge--brand">智枢规则库</span><span className="mono-inline">yadan177/ZhiShu</span></div>
 
             <section className="surface-card">
               <div className="card-header">

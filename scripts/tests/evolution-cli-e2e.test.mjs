@@ -141,3 +141,22 @@ test("CLI zhishu evolve 全链路：capture、脱敏拦截、scan-overrides、pr
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("改进包 CLI：多文件捕获、显式排队、幂等和严格参数", async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "zhishu-improvement-cli-")));
+  try {
+    const inbox = path.join(root, "inbox"), file = path.join(root, "input.json");
+    const input = { title: "多文件改进", problem: "规则和技能需要同步适用条件", evidence: [{ sourceLabel: "实测", summary: "开发中已核实的不一致" }], status: "ready", autoSubmit: true, changes: [
+      { targetKind: "rule", targetPath: "rulepacks/common/entry.md", anchorHeading: "## 准则", operation: "add-item", afterSnippet: "- 同步关联内容。" },
+      { targetKind: "skill", targetPath: "plugins/demo/skills/demo/SKILL.md", anchorHeading: "## 步骤", operation: "add-item", afterSnippet: "- 检查规则与说明。" },
+    ] };
+    await writeFile(file, JSON.stringify(input));
+    const first = runCli("evolve", "propose", "--from-json", file, "--inbox", inbox); assert.equal(first.status, 0, first.stderr); const a = JSON.parse(first.stdout); assert.equal(a.item.status, "draft"); assert.equal(a.item.changes.length, 2);
+    const duplicate = runCli("evolve", "propose", "--from-json", file, "--inbox", inbox, "--submit-pr"); assert.equal(duplicate.status, 0, duplicate.stderr); assert.equal(JSON.parse(duplicate.stdout).duplicate, true); assert.equal(JSON.parse(duplicate.stdout).item.status, "draft");
+    await writeFile(file, JSON.stringify({ ...input, title: "另一个主题" }));
+    const submitted = runCli("evolve", "propose", "--from-json", file, "--inbox", inbox, "--submit-pr"); assert.equal(submitted.status, 0, submitted.stderr); assert.equal(JSON.parse(submitted.stdout).item.status, "queued");
+    const list = runCli("evolve", "packages", "--inbox", inbox, "--json"); assert.equal(list.status, 0); assert.equal(JSON.parse(list.stdout).length, 2);
+    assert.equal(runCli("evolve", "propose", "--from-json", file, "--inbox", inbox, "--submitpr").status, 1);
+    assert.equal(runCli("evolve", "packages", "--inbox", inbox, "--submit-pr").status, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

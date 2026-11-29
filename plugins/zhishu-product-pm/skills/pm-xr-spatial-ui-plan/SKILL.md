@@ -3,7 +3,7 @@ name: pm-xr-spatial-ui-plan
 description: 用于产品经理规划 VR/MR/AR 应用的空间界面摆放方案、视距分层（近距直触/中距主操作/远距环境）、多窗口并发与切换策略、独立空间窗口与 3D 物体附属 UI 的归属边界、MR 防穿模降级以及目标头显（Vision Pro / Meta Quest / PICO）的输入交互需求。当产品经理设计空间应用信息架构、拆解空间页面摆放或在 PRD 中补充空间 UI 规格时使用；不用于纯 2D 产品结构树（走 pm-product-structure）或全维度 XR 眩晕/性能盲区评审（走 pm-xr-blindspot-audit）。
 metadata:
   title: XR 空间界面规划
-  version: "2.1.0"
+  version: "2.2.0"
   role: product-pm
   rulepacks:
     - common

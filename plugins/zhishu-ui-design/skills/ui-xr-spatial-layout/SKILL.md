@@ -3,7 +3,7 @@ name: ui-xr-spatial-layout
 description: 用于 UI 设计师正向设计 VR/MR/AR 空间界面的布局拓扑与摆放架构，涵盖单窗/折角侧翼/弧形画布拆分、Ornaments 外挂附属条、Z-Layering 物理景深层级、设计像素与物理米/角尺寸换算、MR 透视可读背板以及 Vision Pro / Meta Quest / PICO 跨设备设计交付参数。当设计师从零规划或重构 XR 空间 UI 布局与多窗摆放方案时使用；不用于纯 2D 平面线框布局（走 ui-wireframe-layout）或对既有设计稿/实现的反向缺陷走查（走 ui-xr-spatial-audit）。
 metadata:
   title: XR 空间界面布局设计
-  version: "2.1.0"
+  version: "2.2.0"
   role: ui-design
   rulepacks:
     - common

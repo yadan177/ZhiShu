@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zhishu.local/schemas/improvement.schema.json",
+  "title": "智枢开发经验改进包",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "title",
+    "problem",
+    "evidence",
+    "changes"
+  ],
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "problem": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 12000
+    },
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sourceLabel",
+          "summary"
+        ],
+        "properties": {
+          "sourceLabel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 6000
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^https://"
+          }
+        }
+      }
+    },
+    "changes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "targetPath",
+          "targetKind",
+          "operation",
+          "anchorHeading"
+        ],
+        "properties": {
+          "targetPath": {
+            "type": "string",
+            "pattern": "^(rulepacks/.+\\.md|plugins/[^/]+/skills/[^/]+/SKILL\\.md)$"
+          },
+          "targetKind": {
+            "enum": [
+              "rule",
+              "skill"
+            ]
+          },
+          "operation": {
+            "enum": [
+              "add-item",
+              "update-item",
+              "deprecate-item"
+            ]
+          },
+          "anchorHeading": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "beforeSnippet": {
+            "type": "string",
+            "maxLength": 60000
+          },
+          "afterSnippet": {
+            "type": "string",
+            "maxLength": 60000
+          },
+          "targetBaseDigest": {
+            "type": "string",
+            "pattern": "^sha256:[a-f0-9]{64}$"
+          }
+        }
+      }
+    }
+  }
+}

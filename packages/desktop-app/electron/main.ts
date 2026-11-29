@@ -1,25 +1,27 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, nativeImage } from "electron";
 import path from "node:path";
 import { lstatSync, mkdirSync, realpathSync, watch, type FSWatcher } from "node:fs";
-import { DesktopOperations, STACK_PACKS, inspectProjectRoot, inspectWorkspaceSource, loadLatestSource } from "./operations.ts";
+import { DesktopOperations, STACK_PACKS, inspectProjectRoot, loadLatestSource } from "./operations.ts";
 import type { InstallRequest, PlatformChoice, RuleSourceChoice, StackChoice } from "./operations.ts";
 import { ProjectRegistry } from "./project-registry.ts";
 import { PluginLibrary } from "./plugin-library.ts";
+import { PluginUpdates } from "./plugin-updates.ts";
 import type { PluginInspection } from "./plugin-library.ts";
 import { AssetOperations, type UserAssetIde } from "./asset-operations.ts";
 import { McpOperations } from "./mcp-operations.ts";
-import { SourceManager, type AddSourceInput, type TestSourceInput, type UpdateSourceInput } from "./source-manager.ts";
+import { RuleLibrary } from "./rule-library.ts";
+import { ImprovementLibrary } from "./improvement-library.ts";
+import { ImprovementOperations } from "./improvement-operations.ts";
+import { checkImprovementPublication } from "./improvement-publication.ts";
 import { EvolutionOperations } from "./evolution-operations.ts";
 import { ToolInspector } from "./tool-inspector.ts";
 import { SoftwareUpdateService } from "./software-update.ts";
-import { electronFetch, electronGenericFetch } from "./electron-fetch.ts";
+import { electronFetch } from "./electron-fetch.ts";
 import {
   findLatestRelease,
-  type EvolutionPatchEdit,
-  type EvolutionTargetSource,
+  loadProjectConfig,
   type McpServerDefinition,
   type McpToolId,
-  type WatchSourceConfig,
 } from "../../core/src/index.ts";
 
 const operations = new DesktopOperations(
@@ -36,12 +38,15 @@ let evolutionWatchers: FSWatcher[] = [];
 let evolutionNotifyTimer: ReturnType<typeof setTimeout> | undefined;
 let registry: ProjectRegistry;
 let pluginLibrary: PluginLibrary;
+let pluginUpdates: PluginUpdates;
 let pluginInspection: PluginInspection | undefined;
 let assetOperations: AssetOperations;
 let mcpOperations: McpOperations;
 let toolInspector: ToolInspector;
-let sourceManager: SourceManager;
+let ruleLibrary: RuleLibrary;
 let evolutionOperations: EvolutionOperations;
+let improvementOperations: ImprovementOperations;
+let improvementQueueTimer: ReturnType<typeof setInterval> | undefined;
 const rawDevProfile = !app.isPackaged ? process.env.ZHISHU_DEV_PROFILE : undefined;
 let developmentProfile: string | undefined;
 if (rawDevProfile) {
@@ -63,6 +68,7 @@ const MUTATING_CHANNELS = new Set([
   "project:forget",
   "project:recover",
   "plugins:import",
+  "plugins:check-updates",
   "plugins:export-traework",
   "assets:adopt-legacy",
   "assets:preview",
@@ -74,22 +80,10 @@ const MUTATING_CHANNELS = new Set([
   "mcp:preview",
   "mcp:apply",
   "mcp:forget",
-  "sources:add",
-  "sources:update",
-  "sources:remove",
-  "sources:sync",
-  "evolution:save-watch-sources",
-  "evolution:reset-watch-sources",
-  "evolution:scan-overrides",
-  "evolution:watch-docs",
-  "evolution:import-proposal",
-  "evolution:recheck",
-  "evolution:preview",
-  "evolution:apply",
-  "evolution:reject",
-  "evolution:reopen",
-  "evolution:archive",
-  "evolution:export-patch",
+  "improvements:import",
+  "improvements:start",
+  "improvements:cancel",
+  "improvements:refresh",
   "rules:preview-install",
   "rules:apply-install",
   "rules:preview-update",
@@ -106,6 +100,7 @@ function emitEvolutionUpdated(): void {
   if (evolutionNotifyTimer) clearTimeout(evolutionNotifyTimer);
   evolutionNotifyTimer = setTimeout(() => {
     evolutionNotifyTimer = undefined;
+    if (!installingUpdate) void improvementOperations?.drain().catch(() => {});
     if (window && !window.isDestroyed()) {
       window.webContents.send("evolution:updated");
     }
@@ -129,7 +124,7 @@ function stopEvolutionWatchers(): void {
 
 function startEvolutionWatchers(stateDir: string): void {
   stopEvolutionWatchers();
-  const dirs = [stateDir, path.join(stateDir, "proposals")];
+  const dirs = [stateDir, path.join(stateDir, "proposals"), path.join(stateDir, "improvements")];
   for (const dir of dirs) {
     try {
       mkdirSync(dir, { recursive: true });
@@ -166,64 +161,10 @@ function parseRuleSource(value: unknown): RuleSourceChoice | undefined {
     if (source.repository !== undefined && typeof source.repository !== "string") {
       throw new Error("GitHub 规则源仓库参数无效");
     }
-    return { type: "github", repository: source.repository };
-  }
-  if (source.type === "workspace") {
-    if (typeof source.path !== "string" || !path.isAbsolute(source.path)) {
-      throw new Error("本地规则源必须是绝对目录路径");
-    }
-    return { type: "workspace", path: source.path };
+    if (source.repository && source.repository !== "yadan177/ZhiShu") throw new Error("客户端仅使用智枢规则库");
+    return { type: "github", repository: "yadan177/ZhiShu" };
   }
   throw new Error("不支持的规则源类型");
-}
-
-function parseEditedPatch(rawPatch: unknown): EvolutionPatchEdit | undefined {
-  if (rawPatch === undefined) return undefined;
-  if (typeof rawPatch !== "object" || rawPatch === null || Array.isArray(rawPatch)) {
-    throw new Error("补丁编辑参数无效");
-  }
-  const p = rawPatch as Record<string, unknown>;
-  if (
-    (p.anchorHeading !== undefined && typeof p.anchorHeading !== "string") ||
-    (p.beforeSnippet !== undefined && typeof p.beforeSnippet !== "string") ||
-    (p.afterSnippet !== undefined && typeof p.afterSnippet !== "string")
-  ) {
-    throw new Error("补丁字段必须是字符串");
-  }
-  return {
-    anchorHeading: p.anchorHeading,
-    beforeSnippet: p.beforeSnippet,
-    afterSnippet: p.afterSnippet,
-  };
-}
-
-function parseSourceInput(rawInput: unknown): AddSourceInput {
-  if (typeof rawInput !== "object" || rawInput === null || Array.isArray(rawInput)) {
-    throw new Error("来源配置参数无效");
-  }
-  const raw = rawInput as Record<string, unknown>;
-  if (
-    typeof raw.id !== "string" ||
-    typeof raw.name !== "string" ||
-    (raw.tier !== "enterprise" && raw.tier !== "personal") ||
-    (raw.access !== "local" && raw.access !== "git") ||
-    typeof raw.location !== "string" ||
-    (raw.branch !== undefined && typeof raw.branch !== "string") ||
-    (raw.token !== undefined && typeof raw.token !== "string") ||
-    (raw.requiredRulepacks !== undefined && !isStringArray(raw.requiredRulepacks))
-  ) {
-    throw new Error("来源表单字段无效");
-  }
-  return {
-    id: raw.id,
-    name: raw.name,
-    tier: raw.tier,
-    access: raw.access,
-    location: raw.location,
-    branch: raw.branch,
-    token: raw.token,
-    requiredRulepacks: raw.requiredRulepacks,
-  };
 }
 
 function registerHandlers(): void {
@@ -237,7 +178,13 @@ function registerHandlers(): void {
         throw new Error("正在安装软件更新，请等待更新完成后再操作");
       }
       if (isMutating) activeFileTasks++;
-      try { return await action(...args as T); }
+      try {
+        if (selectedProject && ["rules:check-update", "rules:preview-update", "rules:apply-update", "rules:preview-repair", "rules:apply-repair"].includes(channel)) {
+          const config = await loadProjectConfig(selectedProject).catch(() => undefined);
+          if (config && (config.source.type !== "github" || config.source.repository !== "yadan177/ZhiShu")) throw new Error("该项目未使用智枢规则库，客户端不修改原配置或规则文件");
+        }
+        return await action(...args as T);
+      }
       finally { if (isMutating) activeFileTasks--; }
     });
   };
@@ -286,6 +233,10 @@ function registerHandlers(): void {
     return result;
   });
   guarded("plugins:list", () => pluginLibrary.list());
+  guarded("plugins:check-updates", (force?: unknown) => {
+    if (force !== undefined && typeof force !== "boolean") throw new Error("插件更新参数无效");
+    return pluginUpdates.check(force === true);
+  });
   guarded("plugins:read-skill", (key: unknown, skillSlug: unknown) => {
     if (typeof key !== "string" || !key || typeof skillSlug !== "string" || !skillSlug) {
       throw new Error("技能读取参数无效");
@@ -422,219 +373,33 @@ function registerHandlers(): void {
     return mcpOperations.forgetReceipt(toolId, id);
   });
   guarded("mcp:clear-preview", () => mcpOperations.clearPreview());
-  guarded("sources:list", () => sourceManager.list());
-  guarded("sources:choose-dir", async () => {
-    const result = await dialog.showOpenDialog(requireWindow(), {
-      title: "选择本地来源目录",
-      buttonLabel: "选择目录",
-      properties: ["openDirectory", "noResolveAliases"],
-    });
-    if (result.canceled || !result.filePaths[0]) return undefined;
-    return result.filePaths[0];
-  });
-  guarded("sources:add", (rawInput: unknown) => sourceManager.add(parseSourceInput(rawInput)));
-  guarded("sources:update", (rawInput: unknown) => {
-    if (typeof rawInput !== "object" || rawInput === null || Array.isArray(rawInput)) {
-      throw new Error("来源编辑参数无效");
-    }
-    const raw = rawInput as Record<string, unknown>;
-    if (
-      typeof raw.id !== "string" ||
-      !raw.id ||
-      (raw.name !== undefined && typeof raw.name !== "string") ||
-      (raw.branch !== undefined && typeof raw.branch !== "string") ||
-      (raw.token !== undefined && typeof raw.token !== "string") ||
-      (raw.clearToken !== undefined && typeof raw.clearToken !== "boolean") ||
-      (raw.requiredRulepacks !== undefined && !isStringArray(raw.requiredRulepacks))
-    ) {
-      throw new Error("来源编辑字段无效");
-    }
-    const input: UpdateSourceInput = {
-      id: raw.id,
-      name: raw.name,
-      branch: raw.branch,
-      token: raw.token,
-      clearToken: raw.clearToken,
-      requiredRulepacks: raw.requiredRulepacks,
-    };
-    return sourceManager.update(input);
-  });
-  guarded("sources:remove", (id: unknown) => {
-    if (typeof id !== "string" || !id) throw new Error("来源标识无效");
-    return sourceManager.remove(id);
-  });
-  guarded("sources:test", (rawInput: unknown) => {
-    if (typeof rawInput !== "object" || rawInput === null || Array.isArray(rawInput)) {
-      throw new Error("连接测试参数无效");
-    }
-    const raw = rawInput as Record<string, unknown>;
-    if ((raw.access !== "local" && raw.access !== "git" && raw.access !== "github-release") ||
-      typeof raw.location !== "string" ||
-      (raw.id !== undefined && typeof raw.id !== "string") ||
-      (raw.branch !== undefined && typeof raw.branch !== "string") ||
-      (raw.token !== undefined && typeof raw.token !== "string")) {
-      throw new Error("连接测试字段无效");
-    }
-    const input: TestSourceInput = {
-      id: raw.id,
-      access: raw.access,
-      location: raw.location,
-      branch: raw.branch,
-      token: raw.token,
-    };
-    return sourceManager.testConnection(input);
-  });
-  guarded("sources:sync", (id: unknown) => {
-    if (typeof id !== "string" || !id) throw new Error("来源标识无效");
-    return sourceManager.sync(id);
-  });
-
-  const parseEvolutionTargetSource = (raw: unknown): EvolutionTargetSource => {
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-      throw new Error("目标规则源参数无效");
-    }
-    const obj = raw as Record<string, unknown>;
-    if (typeof obj.id !== "string" || !obj.id || typeof obj.name !== "string" || !obj.name) {
-      throw new Error("目标规则源缺少标识或名称");
-    }
-    if (obj.root !== undefined && (typeof obj.root !== "string" || !path.isAbsolute(obj.root))) {
-      throw new Error("目标规则源路径必须是绝对路径");
-    }
-    return {
-      id: obj.id,
-      name: obj.name,
-      root: obj.root,
-      readonly: Boolean(obj.readonly),
-    };
-  };
-
   guarded("evolution:list", () => evolutionOperations.list());
-  guarded("evolution:watch-status", async () => evolutionOperations.getWatchStatus());
-  guarded("evolution:watch-sources", () => evolutionOperations.getWatchSources());
-  guarded("evolution:save-watch-sources", (rawSources: unknown) => {
-    if (!Array.isArray(rawSources)) throw new Error("巡检源配置必须是数组");
-    return evolutionOperations.saveWatchSources(rawSources as WatchSourceConfig[]);
-  });
-  guarded("evolution:reset-watch-sources", () => evolutionOperations.resetWatchSources());
-  guarded("evolution:scan-overrides", async (workspaceRoot?: unknown) => {
-    if (workspaceRoot !== undefined && (typeof workspaceRoot !== "string" || !path.isAbsolute(workspaceRoot))) {
-      throw new Error("本地规则源路径无效");
-    }
-    const res = await evolutionOperations.scanOverrides(workspaceRoot);
-    emitEvolutionUpdated();
-    return res;
-  });
-  guarded("evolution:watch-docs", async (rawOptions?: unknown) => {
-    let options: { sourceIds?: string[]; workspaceRoot?: string } | undefined;
-    if (rawOptions !== undefined) {
-      if (typeof rawOptions !== "object" || rawOptions === null || Array.isArray(rawOptions)) {
-        throw new Error("巡检参数无效");
-      }
-      const opts = rawOptions as Record<string, unknown>;
-      if (opts.sourceIds !== undefined && !isStringArray(opts.sourceIds)) {
-        throw new Error("巡检源标识列表无效");
-      }
-      if (opts.workspaceRoot !== undefined && (typeof opts.workspaceRoot !== "string" || !path.isAbsolute(opts.workspaceRoot))) {
-        throw new Error("本地规则源路径无效");
-      }
-      options = {
-        sourceIds: opts.sourceIds,
-        workspaceRoot: opts.workspaceRoot,
-      };
-    }
-    const res = await evolutionOperations.watchDocs(options);
-    emitEvolutionUpdated();
-    return res;
-  });
-  guarded("evolution:cancel-watch", async () => evolutionOperations.cancelWatch());
-  guarded("evolution:import-proposal", async (workspaceRoot?: unknown) => {
-    if (workspaceRoot !== undefined && (typeof workspaceRoot !== "string" || !path.isAbsolute(workspaceRoot))) {
-      throw new Error("本地规则源路径无效");
-    }
-    const result = await dialog.showOpenDialog(requireWindow(), {
-      title: "选择进化提案 JSON 文件",
-      buttonLabel: "导入提案",
-      filters: [{ name: "进化提案 JSON", extensions: ["json"] }],
-      properties: ["openFile", "noResolveAliases"],
-    });
+  guarded("improvements:list", () => improvementOperations.list());
+  guarded("improvements:reviewer", () => improvementOperations.inspectReviewer());
+  guarded("improvements:import", async () => {
+    const result = await dialog.showOpenDialog(requireWindow(), { title: "导入改进包", buttonLabel: "导入", filters: [{ name: "改进包 JSON", extensions: ["json"] }], properties: ["openFile", "noResolveAliases"] });
     if (result.canceled || !result.filePaths[0]) return undefined;
-    const imported = await evolutionOperations.importProposalFile(result.filePaths[0], workspaceRoot);
-    emitEvolutionUpdated();
-    return imported;
+    return improvementOperations.importFile(result.filePaths[0]);
   });
-  guarded("evolution:recheck", async (proposalId: unknown, rawSource: unknown, rawPatch?: unknown) => {
-    if (typeof proposalId !== "string" || !proposalId) throw new Error("提案标识无效");
-    const res = await evolutionOperations.recheck(proposalId, parseEvolutionTargetSource(rawSource), parseEditedPatch(rawPatch));
-    emitEvolutionUpdated();
-    return res;
+  guarded("improvements:start", async (id: unknown, options?: unknown) => {
+    if (typeof id !== "string") throw new Error("改进包标识无效");
+    if (options !== undefined && (typeof options !== "object" || options === null || Array.isArray(options))) throw new Error("审核参数无效");
+    const value = options as { notes?: unknown; rebuild?: unknown } | undefined;
+    if (value?.notes !== undefined && typeof value.notes !== "string") throw new Error("补充要求无效");
+    if (value?.rebuild !== undefined && typeof value.rebuild !== "boolean") throw new Error("重新整理参数无效");
+    return improvementOperations.start(id, { notes: value?.notes, rebuild: value?.rebuild });
   });
-  guarded("evolution:preview", (proposalId: unknown, rawSource: unknown, rawPatch?: unknown) => {
-    if (typeof proposalId !== "string" || !proposalId) throw new Error("提案标识无效");
-    return evolutionOperations.preview(proposalId, parseEvolutionTargetSource(rawSource), parseEditedPatch(rawPatch));
+  guarded("improvements:cancel", async (id: unknown) => {
+    if (typeof id !== "string") throw new Error("改进包标识无效");
+    return improvementOperations.cancel(id);
   });
-  guarded("evolution:apply", async (token: unknown) => {
-    if (typeof token !== "string" || !token) throw new Error("进化写入令牌无效");
-    const res = await evolutionOperations.apply(token);
-    emitEvolutionUpdated();
-    return res;
+  guarded("improvements:refresh", async (id: unknown) => {
+    if (typeof id !== "string") throw new Error("改进包标识无效");
+    return improvementOperations.refresh(id);
   });
-  guarded("evolution:reject", async (proposalId: unknown, reason?: unknown) => {
-    if (typeof proposalId !== "string" || !proposalId) throw new Error("提案标识无效");
-    if (reason !== undefined && typeof reason !== "string") throw new Error("驳回原因无效");
-    const res = await evolutionOperations.reject(proposalId, reason);
-    emitEvolutionUpdated();
-    return res;
-  });
-  guarded("evolution:reopen", async (proposalId: unknown) => {
-    if (typeof proposalId !== "string" || !proposalId) throw new Error("提案标识无效");
-    const res = await evolutionOperations.reopen(proposalId);
-    emitEvolutionUpdated();
-    return res;
-  });
-  guarded("evolution:archive", async (proposalId: unknown) => {
-    if (typeof proposalId !== "string" || !proposalId) throw new Error("提案标识无效");
-    const res = await evolutionOperations.archive(proposalId);
-    emitEvolutionUpdated();
-    return res;
-  });
-  guarded("evolution:export-patch", async (proposalId: unknown, targetSourceRoot?: unknown, rawPatch?: unknown) => {
-    if (typeof proposalId !== "string" || !proposalId) throw new Error("提案标识无效");
-    if (targetSourceRoot !== undefined && (typeof targetSourceRoot !== "string" || !path.isAbsolute(targetSourceRoot))) {
-      throw new Error("规则源路径无效");
-    }
-    const safeFilename = proposalId.replace(/[^a-zA-Z0-9._-]/g, "_") || "proposal";
-    const result = await dialog.showSaveDialog(requireWindow(), {
-      title: "导出规则进化增量补丁",
-      defaultPath: path.join(app.getPath("downloads"), `${safeFilename}.patch`),
-      filters: [
-        { name: "补丁文件", extensions: ["patch"] },
-        { name: "Markdown", extensions: ["md"] },
-      ],
-    });
-    if (result.canceled || !result.filePath) return undefined;
-    return evolutionOperations.exportPatch(proposalId, result.filePath, targetSourceRoot, parseEditedPatch(rawPatch));
-  });
-  guarded("rules:default-workspace-source", async () => {
-    if (app.isPackaged) return undefined;
-    const repoCandidate = path.resolve(__dirname, "../../..");
-    try {
-      return await inspectWorkspaceSource(repoCandidate);
-    } catch {
-      return undefined;
-    }
-  });
-  guarded("rules:choose-workspace-source", async () => {
-    const result = await dialog.showOpenDialog(requireWindow(), {
-      title: "选择本地规则源仓库文件夹",
-      buttonLabel: "选择规则源",
-      properties: ["openDirectory", "noResolveAliases"],
-    });
-    if (result.canceled || !result.filePaths[0]) return undefined;
-    return inspectWorkspaceSource(result.filePaths[0]);
-  });
-  guarded("rules:inspect-workspace-source", async (sourcePath: unknown) => {
-    if (typeof sourcePath !== "string" || !path.isAbsolute(sourcePath)) throw new Error("本地规则源必须是绝对目录路径");
-    return inspectWorkspaceSource(sourcePath);
+  guarded("evolution:open-contribution", async (url: unknown) => {
+    if (typeof url !== "string" || !/^https:\/\/github\.com\/yadan177\/ZhiShu\/pull\/[1-9]\d*$/.test(url)) throw new Error("PR 链接无效");
+    await shell.openExternal(url);
   });
   guarded("rules:preview-install", async (stackOrRequest: unknown, platforms?: unknown) => {
     if (typeof stackOrRequest === "string") {
@@ -697,7 +462,7 @@ function registerHandlers(): void {
   guarded("software-update:download", () => softwareUpdate.download());
   guarded("software-update:cancel", async () => softwareUpdate.cancelDownload());
   guarded("software-update:install", async () => {
-    if (activeFileTasks > 0) throw new Error("文件操作仍在进行，请完成后再安装软件更新");
+    if (activeFileTasks > 0 || improvementOperations?.running) throw new Error("文件操作仍在进行，请完成后再安装软件更新");
     installingUpdate = true;
     try {
       const outcome = await softwareUpdate.install();
@@ -778,11 +543,12 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", () => {
     stopEvolutionWatchers();
     softwareUpdate.cancelDownload();
-    evolutionOperations?.cancelWatch();
+    improvementOperations?.stop();
+    if (improvementQueueTimer) clearInterval(improvementQueueTimer);
     void operations.clearPreview().catch(() => {});
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     app.setName("智枢");
     if (process.platform === "darwin") {
       Menu.setApplicationMenu(
@@ -833,6 +599,8 @@ if (!app.requestSingleInstanceLock()) {
       ? path.join(process.resourcesPath, "plugins")
       : path.resolve(__dirname, "../../../plugins");
     pluginLibrary = new PluginLibrary(path.join(app.getPath("userData"), "plugin-imports"), [builtinPluginsDir]);
+    pluginUpdates = new PluginUpdates(path.join(app.getPath("userData"), "official-plugins"), pluginLibrary, electronFetch);
+    await pluginUpdates.initialize();
     const profilePaths = developmentProfile ? {
       userHome: path.join(developmentProfile, "user-home"),
       codexHome: path.join(developmentProfile, "user-home/.codex"),
@@ -851,36 +619,20 @@ if (!app.requestSingleInstanceLock()) {
         : profilePaths,
     );
     toolInspector = new ToolInspector(profilePaths);
-    sourceManager = new SourceManager(path.join(app.getPath("userData"), "sources"), electronFetch);
+    ruleLibrary = new RuleLibrary(path.join(app.getPath("userData"), "rule-library"));
     const evolutionStateDir =
       !developmentProfile && process.env.ZHISHU_EVOLUTION_DIR && path.isAbsolute(process.env.ZHISHU_EVOLUTION_DIR)
         ? process.env.ZHISHU_EVOLUTION_DIR
         : path.join(app.getPath("userData"), "evolution");
     evolutionOperations = new EvolutionOperations(evolutionStateDir, {
       registry,
-      sourceManager,
-      fetcher: electronGenericFetch,
-      defaultWorkspaceRoot: async () => {
-        if (app.isPackaged) return undefined;
-        const repoCandidate = path.resolve(__dirname, "../../..");
-        try {
-          const info = await inspectWorkspaceSource(repoCandidate);
-          return info.root;
-        } catch {
-          return undefined;
-        }
-      },
-      onWatchProgress: (progress) => {
-        if (window && !window.isDestroyed()) {
-          window.webContents.send("evolution:watch-progress", progress);
-        }
-      },
-      onWatchStateChange: (status) => {
-        if (window && !window.isDestroyed()) {
-          window.webContents.send("evolution:watch-state", status);
-        }
-      },
+      sourceManager: { list: async () => [] },
+      ruleLibrary,
     });
+    improvementOperations = new ImprovementOperations(evolutionStateDir, new ImprovementLibrary(path.join(app.getPath("userData"), "improvement-workspaces"), ruleLibrary), undefined, undefined, emitEvolutionUpdated, () => !installingUpdate, (item) => checkImprovementPublication(item, electronFetch));
+    await improvementOperations.initialize();
+    improvementQueueTimer = setInterval(() => { if (!installingUpdate) void improvementOperations.drain().catch(() => {}); }, 5000);
+    void improvementOperations.drain().catch(() => {});
     startEvolutionWatchers(evolutionStateDir);
     registerHandlers();
     createWindow();

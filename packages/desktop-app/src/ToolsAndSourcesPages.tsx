@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowClockwise, Check, CheckCircle, FolderOpen, PencilSimple, Plus, ShieldCheck, Trash, WarningCircle, X } from "@phosphor-icons/react";
 import { AssetGlyph, IconTile, glyphForAsset } from "./BrandIcons";
-import { APP_COPY, RULEPACK_CATALOG } from "./copy";
+import { APP_COPY } from "./copy";
 import { Dropdown } from "./Dropdown";
 import {
   formatErrorMessage,
   type AssetIde,
-  type AssetSourceRecord,
   type DesktopApi,
   type InstalledAssetRecord,
   type InstalledMcpRecord,
@@ -16,10 +15,8 @@ import {
   type McpServerDefinition,
   type McpToolId,
   type PluginSource,
-  type SourceTestResult,
   type ToolInspection,
   type UserAssetPlan,
-  type WorkspaceSourceInfo,
 } from "./types";
 
 const TOOL_LABELS: Record<AssetIde, string> = {
@@ -109,7 +106,7 @@ export function ToolsPage({
   onBusyChange?: (busy: boolean) => void;
 }) {
   const [tools, setTools] = useState<ToolInspection[]>([]);
-  const [selectedTool, setSelectedTool] = useState<AssetIde | "all">("all");
+  const [selectedTool, setSelectedTool] = useState<AssetIde>();
   const [sources, setSources] = useState<PluginSource[]>([]);
   const [installedAssets, setInstalledAssets] = useState<InstalledAssetRecord[]>([]);
   const [legacyItems, setLegacyItems] = useState<LegacyAssetCandidate[]>([]);
@@ -154,7 +151,14 @@ export function ToolsPage({
     onBusyChange?.(next);
   }
 
-  async function refreshAll(currentApi: DesktopApi): Promise<void> {
+  function updateTools(next: ToolInspection[]): void {
+    setTools(next);
+    setSelectedTool((current) => next.some((tool) => tool.id === current) ? current : next[0]?.id);
+  }
+
+  async function refreshAll(currentApi: DesktopApi, force = false): Promise<void> {
+    const pluginCheck = await currentApi.checkPluginUpdates?.(force);
+    if (!mountedRef.current) return;
     if (currentApi.getToolsSnapshot) {
       const [snapshotRes, importsRes, catalogRes] = await Promise.allSettled([
         currentApi.getToolsSnapshot(),
@@ -162,9 +166,9 @@ export function ToolsPage({
         currentApi.listMcpCatalog(),
       ]);
       if (!mountedRef.current) return;
-      const errors: string[] = [];
+      const errors: string[] = pluginCheck?.error ? [pluginCheck.error] : [];
       if (snapshotRes.status === "fulfilled") {
-        setTools(snapshotRes.value.tools);
+        updateTools(snapshotRes.value.tools);
         setInstalledAssets(snapshotRes.value.assets);
         setInstalledMcps(snapshotRes.value.mcps);
         setLegacyItems(snapshotRes.value.legacyAssets);
@@ -189,8 +193,8 @@ export function ToolsPage({
       currentApi.inspectLegacyMcps ? currentApi.inspectLegacyMcps() : Promise.resolve([]),
     ]);
     if (!mountedRef.current) return;
-    const errors: string[] = [];
-    if (toolRes.status === "fulfilled") setTools(toolRes.value);
+    const errors: string[] = pluginCheck?.error ? [pluginCheck.error] : [];
+    if (toolRes.status === "fulfilled") updateTools(toolRes.value);
     else errors.push(formatErrorMessage(toolRes.reason));
     if (importsRes.status === "fulfilled") setSources(importsRes.value);
     else errors.push(formatErrorMessage(importsRes.reason));
@@ -246,18 +250,13 @@ export function ToolsPage({
     };
   }, [api]);
 
-  const filteredAssets = selectedTool === "all"
-    ? installedAssets
-    : installedAssets.filter((item) => item.target.ideId === selectedTool);
-  const filteredMcps = selectedTool === "all"
-    ? installedMcps
-    : installedMcps.filter((item) => item.toolId === selectedTool);
-  const visibleLegacy = selectedTool === "all"
-    ? legacyItems
-    : legacyItems.filter((item) => item.ideId === selectedTool);
-  const visibleLegacyMcps = selectedTool === "all"
-    ? legacyMcps
-    : legacyMcps.filter((item) => item.toolId === selectedTool);
+  // 初次进入选择列表第一项；刷新保留选择，工具消失时回退第一项。
+  const selectedToolId = tools.find((tool) => tool.id === selectedTool)?.id ?? tools[0]?.id;
+  const currentTool = tools.find((tool) => tool.id === selectedToolId);
+  const filteredAssets = installedAssets.filter((item) => item.target.ideId === selectedToolId);
+  const filteredMcps = installedMcps.filter((item) => item.toolId === selectedToolId);
+  const visibleLegacy = legacyItems.filter((item) => item.ideId === selectedToolId);
+  const visibleLegacyMcps = legacyMcps.filter((item) => item.toolId === selectedToolId);
   const totalLegacyCount = visibleLegacy.length + visibleLegacyMcps.length;
 
   function openLegacyModal(): void {
@@ -329,7 +328,7 @@ export function ToolsPage({
             type="button"
             className="secondary-button"
             onClick={() => {
-              if (api) void run(() => refreshAll(api));
+              if (api) void run(() => refreshAll(api, true));
             }}
             disabled={busy || !api}
           >
@@ -342,43 +341,29 @@ export function ToolsPage({
         </div>
       </header>
 
-      <section className="tool-grid" aria-label="本机 AI 工具检测">
-        {tools.map((tool) => {
-          const isSelected = selectedTool === tool.id;
-          return (
-            <button
-              type="button"
-              className={`tool-card${isSelected ? " selected" : ""}`}
-              key={tool.id}
-              onClick={() => setSelectedTool(isSelected ? "all" : tool.id)}
-            >
-              <div className="tool-card-head">
-                <strong>{tool.name}</strong>
-                <span
-                  className={`badge ${
-                    tool.experimental
-                      ? "badge--warning"
-                      : tool.id === "generic"
-                        ? "badge--muted"
-                        : tool.available
-                          ? "badge--success"
-                          : "badge--muted"
-                  }`}
-                >
-                  {tool.id === "generic" ? "通用" : tool.statusLabel}
-                </span>
-              </div>
-              <span className="tool-card-path" title={tool.paths.join("\n")}>
-                {tool.displayPath}
-              </span>
-              <span className="tool-card-caps">{formatCapabilities(tool)}</span>
-              <span className={`tool-card-count${isSelected ? " is-selected" : ""}`}>
-                {formatToolCount(tool)}
-              </span>
-            </button>
-          );
-        })}
-      </section>
+      <div className="tool-toggle-group" role="tablist" aria-label="AI 工具">
+        {tools.map((tool, index) => (
+          <button key={tool.id} type="button" role="tab" id={`tool-tab-${tool.id}`} aria-selected={selectedToolId === tool.id}
+            aria-controls="tool-panel" tabIndex={selectedToolId === tool.id ? 0 : -1}
+            disabled={busy}
+            className={`tool-toggle${selectedToolId === tool.id ? " active" : ""}`}
+            onClick={() => setSelectedTool(tool.id)}
+            onKeyDown={(event) => {
+              const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+              const next = event.key === "Home" ? 0 : event.key === "End" ? tools.length - 1 : delta ? (index + delta + tools.length) % tools.length : undefined;
+              if (next === undefined) return;
+              event.preventDefault(); setSelectedTool(tools[next].id);
+              document.getElementById(`tool-tab-${tools[next].id}`)?.focus();
+            }}>
+            <span>{TOOL_LABELS[tool.id]}</span><span className="badge badge--muted">{tool.counts.plugins + tool.counts.skills + tool.counts.mcps}</span>
+          </button>
+        ))}
+      </div>
+      {currentTool && <div className="tool-details" role="tabpanel" id="tool-panel" aria-labelledby={`tool-tab-${currentTool.id}`}>
+        <span className={`badge ${currentTool.available ? "badge--success" : "badge--muted"}`}>{currentTool.statusLabel}</span>
+        <span className="mono-inline" title={currentTool.paths.join("\n")}>{currentTool.displayPath}</span>
+        <span>{formatCapabilities(currentTool)}</span><span>{formatToolCount(currentTool)}</span>
+      </div>}
 
       {totalLegacyCount > 0 && (
         <section className="legacy-takeover-banner" role="status" aria-label="旧版记录接管提示">
@@ -400,7 +385,7 @@ export function ToolsPage({
       <section className="surface-card">
         <div className="card-header">
           <div className="tools-list-header-left">
-            <h2>{selectedTool === "all" ? "已安装清单" : `${TOOL_LABELS[selectedTool]} · 已安装`}</h2>
+            <h2>{selectedToolId ? `${TOOL_LABELS[selectedToolId]} · 已安装` : "已安装清单"}</h2>
             {totalVisibleCount === 0 ? (
               <span className="badge badge--muted">0</span>
             ) : (
@@ -411,23 +396,12 @@ export function ToolsPage({
               </>
             )}
           </div>
-          {selectedTool !== "all" && (
-            <button
-              type="button"
-              className="secondary-button btn-compact"
-              onClick={() => setSelectedTool("all")}
-            >
-              查看全部
-            </button>
-          )}
         </div>
 
         {totalVisibleCount === 0 ? (
           <div className="empty-state">
             <span>
-              {selectedTool === "all"
-                ? "暂无已安装的插件、技能或 MCP"
-                : `${TOOL_LABELS[selectedTool]} 暂无已安装的插件、技能或 MCP`}
+              {selectedToolId ? `${TOOL_LABELS[selectedToolId]} 暂无已安装的插件、技能或 MCP` : "尚未检测到 AI 工具"}
             </span>
             <button type="button" className="primary-button" onClick={onOpenAssets}>
               前往{APP_COPY.nav.assets}
@@ -471,9 +445,6 @@ export function ToolsPage({
                         <strong className="tool-asset-title">{item.title}</strong>
                         <span className="tool-asset-version">v{item.version}</span>
                         <span className="badge badge--muted">{isPreset ? "官方预设" : "本地导入"}</span>
-                        {selectedTool === "all" && (
-                          <span className="badge badge--muted">{TOOL_SHORT_LABELS[item.target.ideId]}</span>
-                        )}
                       </div>
                       <span
                         className={`tool-asset-path${hasConflict ? " is-danger" : ""}`}
@@ -731,9 +702,6 @@ export function ToolsPage({
                         <strong className="tool-asset-title">{record.title}</strong>
                         <span className="tool-asset-version">v{record.version}</span>
                         <span className="badge badge--muted">{def?.preset ? "官方预设" : "自定义"}</span>
-                        {selectedTool === "all" && (
-                          <span className="badge badge--muted">{TOOL_SHORT_LABELS[record.toolId]}</span>
-                        )}
                       </div>
                       <span
                         className={`tool-asset-path${hasConflict ? " is-danger" : ""}`}
@@ -1479,776 +1447,6 @@ export function ToolsPage({
                     ? "确认强制卸载"
                     : "确认覆盖修复"
                   : `确认${ACTION_VERBS[mcpPreview.action]}`}
-              </button>
-            </footer>
-          </section>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function SourcesPage({
-  api,
-  sources,
-  workspaceSource,
-  onSourcesChange,
-  onWorkspaceSourceChange,
-  onOpenAssets,
-  onBusyChange,
-}: {
-  api?: DesktopApi;
-  sources: AssetSourceRecord[];
-  workspaceSource?: WorkspaceSourceInfo;
-  onSourcesChange: (next: AssetSourceRecord[]) => void;
-  onWorkspaceSourceChange: (next: WorkspaceSourceInfo) => void;
-  onOpenAssets: () => void;
-  onBusyChange?: (busy: boolean) => void;
-}) {
-  const [imports, setImports] = useState<PluginSource[]>([]);
-  const [showAdd, setShowAdd] = useState(false);
-  const [editingSource, setEditingSource] = useState<AssetSourceRecord>();
-  const [confirmRemove, setConfirmRemove] = useState<AssetSourceRecord>();
-  const [formId, setFormId] = useState("");
-  const [formName, setFormName] = useState("");
-  const [formTier, setFormTier] = useState<"enterprise" | "personal">("enterprise");
-  const [formAccess, setFormAccess] = useState<"local" | "git">("git");
-  const [formLocation, setFormLocation] = useState("");
-  const [formBranch, setFormBranch] = useState("main");
-  const [formToken, setFormToken] = useState("");
-  const [formClearToken, setFormClearToken] = useState(false);
-  const [formRequired, setFormRequired] = useState<string[]>(["common"]);
-  const [testResult, setTestResult] = useState<SourceTestResult>();
-
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [modalError, setModalError] = useState("");
-  const [notice, setNotice] = useState("");
-
-  const inFlightRef = useRef(false);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      onBusyChange?.(false);
-    };
-  }, [onBusyChange]);
-
-  function setBusyState(next: boolean): void {
-    if (!mountedRef.current) return;
-    setBusy(next);
-    onBusyChange?.(next);
-  }
-
-  useEffect(() => {
-    if (!api) return;
-    let cancelled = false;
-    setBusy(true);
-    void Promise.allSettled([api.listPluginImports(), api.listSources()])
-      .then(([importsRes, sourcesRes]) => {
-        if (cancelled || !mountedRef.current) return;
-        const errors: string[] = [];
-        if (importsRes.status === "fulfilled") setImports(importsRes.value);
-        else errors.push(formatErrorMessage(importsRes.reason));
-        if (sourcesRes.status === "fulfilled") onSourcesChange(sourcesRes.value);
-        else errors.push(formatErrorMessage(sourcesRes.reason));
-        if (errors.length > 0) setError(errors.join("；"));
-      })
-      .finally(() => {
-        if (!cancelled && mountedRef.current) setBusy(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api]);
-
-  async function run(action: () => Promise<void>, options: { modal?: boolean } = {}): Promise<void> {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    setBusyState(true);
-    if (options.modal) setModalError("");
-    else setError("");
-    setNotice("");
-    try {
-      await action();
-    } catch (problem) {
-      if (!mountedRef.current) return;
-      const msg = formatErrorMessage(problem);
-      if (options.modal) setModalError(msg);
-      else setError(msg);
-    } finally {
-      inFlightRef.current = false;
-      setBusyState(false);
-    }
-  }
-
-  function closeSourceModal(): void {
-    setShowAdd(false);
-    setEditingSource(undefined);
-    setFormToken("");
-    setFormClearToken(false);
-    setTestResult(undefined);
-    setModalError("");
-  }
-
-  function openAddSourceModal(): void {
-    setEditingSource(undefined);
-    setFormId("");
-    setFormName("");
-    setFormTier("enterprise");
-    setFormAccess("git");
-    setFormLocation("");
-    setFormBranch("main");
-    setFormToken("");
-    setFormClearToken(false);
-    setFormRequired(["common"]);
-    setTestResult(undefined);
-    setModalError("");
-    setShowAdd(true);
-  }
-
-  function openEditSourceModal(src: AssetSourceRecord): void {
-    setEditingSource(src);
-    setFormId(src.id);
-    setFormName(src.name);
-    setFormTier(src.tier === "enterprise" ? "enterprise" : "personal");
-    setFormAccess(src.access === "local" ? "local" : "git");
-    setFormLocation(src.location);
-    setFormBranch(src.branch ?? "");
-    setFormToken("");
-    setFormClearToken(false);
-    setFormRequired([...src.requiredRulepacks]);
-    setTestResult(undefined);
-    setModalError("");
-    setShowAdd(true);
-  }
-
-  function toggleRequiredPack(packId: string): void {
-    setModalError("");
-    setFormRequired((current) =>
-      current.includes(packId) ? current.filter((item) => item !== packId) : [...current, packId],
-    );
-  }
-
-  async function handleChooseTempWorkspace(): Promise<void> {
-    if (!api) return;
-    await run(async () => {
-      const selected = await api.chooseWorkspaceSource();
-      if (selected && mountedRef.current) {
-        onWorkspaceSourceChange(selected);
-        setNotice(`已加载临时本地规则源（${selected.packs.length} 个规则包）`);
-      }
-    });
-  }
-
-  async function handleExport(key: string): Promise<void> {
-    if (!api) return;
-    await run(async () => {
-      const result = await api.exportTraeWorkSkill(key);
-      if (result && mountedRef.current) setNotice(`已导出：${result.path}`);
-    });
-  }
-
-  async function handleTestForm(): Promise<void> {
-    if (!api) return;
-    setTestResult(undefined);
-    await run(
-      async () => {
-        const result = await api.testSource({
-          id: editingSource?.id,
-          access: formAccess,
-          location: formLocation.trim(),
-          branch: formAccess === "git" ? formBranch.trim() || undefined : undefined,
-          token: formAccess === "git" && !formClearToken ? formToken.trim() || undefined : undefined,
-        });
-        if (mountedRef.current) setTestResult(result);
-      },
-      { modal: true },
-    );
-  }
-
-  async function handleSubmitSource(): Promise<void> {
-    if (!api) return;
-    await run(
-      async () => {
-        if (editingSource && api.updateSource) {
-          const next = await api.updateSource({
-            id: editingSource.id,
-            name: formName.trim(),
-            branch: formAccess === "git" ? formBranch.trim() : undefined,
-            token: formAccess === "git" && !formClearToken ? formToken.trim() || undefined : undefined,
-            clearToken: formClearToken,
-            requiredRulepacks: formTier === "enterprise" ? formRequired : [],
-          });
-          onSourcesChange(next);
-          if (mountedRef.current) {
-            closeSourceModal();
-            setNotice("来源已更新");
-          }
-          return;
-        }
-        const next = await api.addSource({
-          id: formId.trim(),
-          name: formName.trim(),
-          tier: formTier,
-          access: formAccess,
-          location: formLocation.trim(),
-          branch: formAccess === "git" ? formBranch.trim() || undefined : undefined,
-          token: formAccess === "git" ? formToken.trim() || undefined : undefined,
-          requiredRulepacks: formTier === "enterprise" ? formRequired : [],
-        });
-        onSourcesChange(next);
-        if (mountedRef.current) {
-          closeSourceModal();
-          setNotice("来源已添加");
-        }
-      },
-      { modal: true },
-    );
-  }
-
-  const tierLabel = { enterprise: "企业源", personal: "个人源", official: "官方源" } as const;
-  const tierTone = { enterprise: "badge--enterprise", personal: "badge--brand", official: "badge--success" } as const;
-  const accessLabel = { local: "本地目录", git: "私有 Git", "github-release": "GitHub Release" } as const;
-
-  return (
-    <div className="workspace-scroll">
-      <header className="page-header">
-        <div className="page-header-left">
-          <h1>{APP_COPY.nav.sources}</h1>
-          <span className="badge badge--muted">{sources.length}</span>
-        </div>
-        <div className="page-header-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => void handleChooseTempWorkspace()}
-            disabled={busy || !api}
-          >
-            <FolderOpen size={15} aria-hidden="true" />
-            临时本地规则源
-          </button>
-          <button
-            type="button"
-            className="primary-button"
-            onClick={openAddSourceModal}
-            disabled={busy || !api}
-          >
-            <Plus size={15} aria-hidden="true" />
-            添加来源
-          </button>
-        </div>
-      </header>
-
-      <section className="surface-card">
-        <div className="card-header">
-          <h2>已接入来源</h2>
-          {workspaceSource && (
-            <span className="badge badge--muted">临时工作区：{workspaceSource.packs.length} 包</span>
-          )}
-        </div>
-
-        {sources.map((src) => (
-          <article className="source-card" key={src.id}>
-            <div className="source-card-main">
-              <div className="project-card-title-row">
-                <strong>{src.name}</strong>
-                <span className={`badge ${tierTone[src.tier]}`}>{tierLabel[src.tier]}</span>
-                <span className="badge badge--muted">{accessLabel[src.access]}</span>
-                {src.readonly && <span className="badge badge--muted">内置只读</span>}
-                {src.tier === "enterprise" && src.requiredRulepacks.length > 0 && (
-                  <span className="badge badge--enterprise">必选 {src.requiredRulepacks.length} 项</span>
-                )}
-                {src.availableRulepacks && (
-                  <span className="badge badge--success">{src.availableRulepacks.length} 规则包</span>
-                )}
-                {src.hasLocalToken && (
-                  <span className="badge badge--muted">凭据 {src.maskedToken ?? "••••"}</span>
-                )}
-              </div>
-              <span className="mono-inline" title={src.location}>
-                {src.location}
-                {src.branch ? ` · ${src.branch}` : ""}
-                {src.lastSyncedAt ? ` · 上次同步 ${src.lastSyncedAt.slice(0, 16).replace("T", " ")}` : ""}
-              </span>
-            </div>
-
-            <div className="asset-actions">
-              <button
-                type="button"
-                className="secondary-button"
-                disabled={busy || !api}
-                onClick={() => {
-                  if (api) {
-                    void run(async () => {
-                      const result = await api.testSource({
-                        id: src.id,
-                        access: src.access,
-                        location: src.location,
-                        branch: src.branch,
-                      });
-                      if (mountedRef.current) setNotice(`${src.name}：${result.message}`);
-                    });
-                  }
-                }}
-              >
-                测试连接
-              </button>
-              <button
-                type="button"
-                className="secondary-button"
-                disabled={busy || !api}
-                onClick={() => {
-                  if (api) {
-                    void run(async () => {
-                      const result = await api.syncSource(src.id);
-                      onSourcesChange(result.sources);
-                      if (mountedRef.current) setNotice(result.message);
-                    });
-                  }
-                }}
-              >
-                <ArrowClockwise size={14} aria-hidden="true" />
-                同步
-              </button>
-              {!src.readonly && api?.updateSource && (
-                <button
-                  type="button"
-                  className="secondary-button"
-                  disabled={busy}
-                  onClick={() => openEditSourceModal(src)}
-                >
-                  <PencilSimple size={14} aria-hidden="true" />
-                  编辑
-                </button>
-              )}
-              {!src.readonly && (
-                <button
-                  type="button"
-                  className="danger-outline-button"
-                  aria-label={`移除 ${src.name}`}
-                  disabled={busy || !api}
-                  onClick={() => {
-                    setModalError("");
-                    setConfirmRemove(src);
-                  }}
-                >
-                  <Trash size={14} aria-hidden="true" />
-                  移除
-                </button>
-              )}
-            </div>
-          </article>
-        ))}
-      </section>
-
-      <section className="surface-card">
-        <div className="card-header">
-          <h2>本机导入快照</h2>
-          <div className="page-header-actions">
-            <span className="badge badge--muted">{imports.filter((item) => !item.preset).length}</span>
-            <button type="button" className="text-button" onClick={onOpenAssets}>
-              去安装
-            </button>
-          </div>
-        </div>
-        {imports.filter((item) => !item.preset).length === 0 ? (
-          <div className="empty-state">
-            <span>暂无本机导入快照</span>
-          </div>
-        ) : (
-          imports.filter((item) => !item.preset).map((item) => (
-            <article className="imported-plugin" key={item.key}>
-              <div className="imported-plugin-row">
-                <IconTile size="sm">
-                  <AssetGlyph kind={item.kind === "skill" ? "skill" : "local_plugin"} size={18} />
-                </IconTile>
-                <strong>
-                  {item.title} · v{item.version}
-                </strong>
-                <span className={`badge ${item.kind === "skill" ? "badge--brand" : "badge--enterprise"}`}>
-                  {item.kind === "skill" ? "技能" : `插件 · ${item.skills.length} 技能`}
-                </span>
-                <span className="badge badge--muted">{item.license}</span>
-              </div>
-              <div className="asset-actions">
-                <button type="button" className="secondary-button" onClick={onOpenAssets}>
-                  去安装
-                </button>
-                {item.delivery === "traework-skill" && (
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    disabled={busy || !api}
-                    onClick={() => void handleExport(item.key)}
-                  >
-                    导出技能包
-                  </button>
-                )}
-              </div>
-            </article>
-          ))
-        )}
-      </section>
-
-      {error && (
-        <div className="feedback-error" role="alert">
-          <WarningCircle size={17} style={{ flex: "none" }} />
-          <span>{error}</span>
-        </div>
-      )}
-      {notice && (
-        <div className="feedback-notice" role="status">
-          <CheckCircle size={17} style={{ flex: "none" }} />
-          <span>{notice}</span>
-        </div>
-      )}
-
-      {/* 移除来源二次确认弹窗 */}
-      {confirmRemove && (
-        <div className="modal-backdrop">
-          <section className="modal" role="dialog" aria-modal="true" aria-label="确认移除来源">
-            <header className="modal-header">
-              <h2>移除来源</h2>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="关闭"
-                disabled={busy}
-                onClick={() => {
-                  setConfirmRemove(undefined);
-                  setModalError("");
-                }}
-              >
-                <X size={18} />
-              </button>
-            </header>
-            <div className="modal-body">
-              {modalError && (
-                <div className="feedback-error" role="alert" style={{ marginTop: 0 }}>
-                  <WarningCircle size={17} style={{ flex: "none" }} />
-                  <span>{modalError}</span>
-                </div>
-              )}
-              <div className="preview-meta">
-                <strong>{confirmRemove.name}</strong>
-                <span>{confirmRemove.location}</span>
-              </div>
-              <p className="mono-inline" style={{ marginTop: 10 }}>
-                {confirmRemove.access === "git"
-                  ? "移除后将清理本机同步缓存与已存凭据；若已有项目指向该缓存路径，后续更新需重新绑定来源。"
-                  : "移除仅解除智枢来源登记，不会删除你的本地目录文件。"}
-              </p>
-            </div>
-            <footer className="modal-actions">
-              <button
-                type="button"
-                className="secondary-button"
-                disabled={busy}
-                onClick={() => {
-                  setConfirmRemove(undefined);
-                  setModalError("");
-                }}
-              >
-                返回
-              </button>
-              <button
-                type="button"
-                className="danger-button"
-                disabled={busy || !api}
-                onClick={() => {
-                  if (!api) return;
-                  const target = confirmRemove;
-                  void run(
-                    async () => {
-                      const next = await api.removeSource(target.id);
-                      onSourcesChange(next);
-                      if (mountedRef.current) {
-                        setConfirmRemove(undefined);
-                        setNotice(`已移除来源：${target.name}`);
-                      }
-                    },
-                    { modal: true },
-                  );
-                }}
-              >
-                确认移除
-              </button>
-            </footer>
-          </section>
-        </div>
-      )}
-
-      {/* 05-B · 添加 / 编辑来源弹窗 */}
-      {showAdd && (
-        <div className="modal-backdrop">
-          <section
-            className="modal preview-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label={editingSource ? "编辑来源" : "添加来源"}
-          >
-            <header className="modal-header">
-              <h2>{editingSource ? `编辑来源 · ${editingSource.id}` : "添加来源"}</h2>
-              <button type="button" className="icon-button" aria-label="关闭" disabled={busy} onClick={closeSourceModal}>
-                <X size={18} />
-              </button>
-            </header>
-            <div className="modal-body">
-              {modalError && (
-                <div className="feedback-error" role="alert" style={{ marginTop: 0 }}>
-                  <WarningCircle size={17} style={{ flex: "none" }} />
-                  <span>{modalError}</span>
-                </div>
-              )}
-              <div className="drawer-section">
-                {!editingSource && (
-                  <div className="form-field">
-                    <span className="form-label-row"><span>来源级别</span></span>
-                    <div className="segmented">
-                      <button
-                        type="button"
-                        className={formTier === "enterprise" ? "active" : ""}
-                        onClick={() => {
-                          setFormTier("enterprise");
-                          setModalError("");
-                        }}
-                      >
-                        企业源（支持必选规范）
-                      </button>
-                      <button
-                        type="button"
-                        className={formTier === "personal" ? "active" : ""}
-                        onClick={() => {
-                          setFormTier("personal");
-                          setModalError("");
-                        }}
-                      >
-                        个人源
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <label className="form-field">
-                  <span className="form-label-row">
-                    <span>来源标识 ID *</span>
-                    <span className="mono-inline">{editingSource ? "编辑时不可变更" : "a-z / 0-9 / -"}</span>
-                  </span>
-                  <input
-                    className="form-input mono"
-                    value={formId}
-                    disabled={Boolean(editingSource)}
-                    onChange={(e) => {
-                      setFormId(e.target.value);
-                      setModalError("");
-                    }}
-                    placeholder="corp-xr-rules"
-                  />
-                </label>
-
-                <label className="form-field">
-                  <span className="form-label-row"><span>来源名称 *</span></span>
-                  <input
-                    className="form-input"
-                    value={formName}
-                    onChange={(e) => {
-                      setFormName(e.target.value);
-                      setModalError("");
-                    }}
-                    placeholder="企业 XR 产研规范源"
-                  />
-                </label>
-
-                {!editingSource && (
-                  <div className="form-field">
-                    <span className="form-label-row"><span>接入方式</span></span>
-                    <div className="segmented">
-                      <button
-                        type="button"
-                        className={formAccess === "git" ? "active" : ""}
-                        onClick={() => {
-                          setFormAccess("git");
-                          setTestResult(undefined);
-                          setModalError("");
-                        }}
-                      >
-                        私有 Git 仓库
-                      </button>
-                      <button
-                        type="button"
-                        className={formAccess === "local" ? "active" : ""}
-                        onClick={() => {
-                          setFormAccess("local");
-                          setTestResult(undefined);
-                          setModalError("");
-                        }}
-                      >
-                        本地目录
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <div className="form-field">
-                  <span className="form-label-row">
-                    <span>{formAccess === "git" ? "仓库地址（HTTPS / SSH）*" : "本地目录绝对路径 *"}</span>
-                  </span>
-                  <div className="source-row">
-                    <input
-                      className="form-input mono"
-                      style={{ flex: 1 }}
-                      value={formLocation}
-                      disabled={Boolean(editingSource)}
-                      onChange={(e) => {
-                        setFormLocation(e.target.value);
-                        setTestResult(undefined);
-                        setModalError("");
-                      }}
-                      placeholder={formAccess === "git" ? "https://git.corp.example/org/zhishu-rules.git" : "/path/to/rules-repo"}
-                    />
-                    {formAccess === "local" && !editingSource && (
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        disabled={busy || !api}
-                        onClick={() => {
-                          if (api) {
-                            void run(
-                              async () => {
-                                const picked = await api.chooseSourceDir();
-                                if (picked && mountedRef.current) {
-                                  setFormLocation(picked);
-                                  setTestResult(undefined);
-                                }
-                              },
-                              { modal: true },
-                            );
-                          }
-                        }}
-                      >
-                        浏览
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {formAccess === "git" && (
-                  <>
-                    <label className="form-field">
-                      <span className="form-label-row"><span>分支</span></span>
-                      <input
-                        className="form-input mono"
-                        value={formBranch}
-                        onChange={(e) => {
-                          setFormBranch(e.target.value);
-                          setTestResult(undefined);
-                          setModalError("");
-                        }}
-                        placeholder="main"
-                      />
-                    </label>
-                    <label className="form-field">
-                      <span className="form-label-row">
-                        <span>HTTPS 访问令牌（可选）</span>
-                        <span className="badge badge--success">
-                          <ShieldCheck size={12} aria-hidden="true" />
-                          仅存本机
-                        </span>
-                      </span>
-                      <input
-                        type="password"
-                        className="form-input mono"
-                        disabled={formClearToken}
-                        value={formToken}
-                        onChange={(e) => {
-                          setFormToken(e.target.value);
-                          setTestResult(undefined);
-                          setModalError("");
-                        }}
-                        placeholder={
-                          editingSource?.hasLocalToken
-                            ? `留空保留当前凭据（${editingSource.maskedToken ?? "••••"}）`
-                            : "留空则使用本机 SSH 或系统 Git 凭据"
-                        }
-                      />
-                    </label>
-                    {editingSource?.hasLocalToken && (
-                      <label className="asset-card-meta">
-                        <input
-                          type="checkbox"
-                          checked={formClearToken}
-                          onChange={(e) => {
-                            setFormClearToken(e.target.checked);
-                            if (e.target.checked) setFormToken("");
-                            setTestResult(undefined);
-                          }}
-                        />
-                        <span>清除已保存的本机访问令牌</span>
-                      </label>
-                    )}
-                  </>
-                )}
-
-                {formTier === "enterprise" && (
-                  <div className="form-field">
-                    <span className="form-label-row">
-                      <span>企业必选规则包（在项目规则页锁定）</span>
-                      <span className="badge badge--enterprise">已选 {formRequired.length}</span>
-                    </span>
-                    <div className="rulepack-grid">
-                      {RULEPACK_CATALOG.filter((pack) => pack.group !== "meta").map((pack) => {
-                        const checked = formRequired.includes(pack.id);
-                        return (
-                          <button
-                            type="button"
-                            key={pack.id}
-                            className={`rulepack-item${checked ? " selected" : ""}`}
-                            onClick={() => toggleRequiredPack(pack.id)}
-                          >
-                            <span className="check-box" aria-hidden="true">
-                              {checked && <Check size={11} weight="bold" />}
-                            </span>
-                            <span className="rulepack-item-body">
-                              <span className="rulepack-item-name">{pack.name}</span>
-                              <span className="rulepack-item-id">{pack.id}</span>
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {testResult && (
-                  <div className="feedback-notice" role="status">
-                    <CheckCircle size={16} />
-                    <span>{testResult.message}</span>
-                  </div>
-                )}
-              </div>
-            </div>
-            <footer className="modal-actions">
-              <button
-                type="button"
-                className="secondary-button"
-                disabled={busy || !formLocation.trim()}
-                onClick={() => void handleTestForm()}
-              >
-                测试连接
-              </button>
-              <button type="button" className="secondary-button" disabled={busy} onClick={closeSourceModal}>
-                返回
-              </button>
-              <button
-                type="button"
-                className="primary-button"
-                disabled={busy || !formId.trim() || !formName.trim() || !formLocation.trim()}
-                onClick={() => void handleSubmitSource()}
-              >
-                {editingSource ? "保存修改" : "确认添加"}
               </button>
             </footer>
           </section>

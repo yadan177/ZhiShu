@@ -8,7 +8,7 @@
 
 | 作用域 | 覆盖路径 | 适用规则包 | 禁止事项 |
 |---|---|---|---|
-| **作用域 A · 软件研发、产品/UI 与项目文档** | `packages/`、`adapters/`、`scripts/`、`schemas/`、`项目文档/`（及后续 `plugins/`、`workflows/`） | `common`、`javascript`、`typescript`、`project-docs/js-ts`、`product-pm`、`ui-design`、`project-docs/ui-design` | **严禁**套用 `rule-authoring`（不得强行把业务代码文档、PRD 或技术文档写成 `# 01 - ` 规则正文格式） |
+| **作用域 A · 软件研发、产品/UI 与项目文档** | `packages/`、`adapters/`、`scripts/`、`schemas/`、`项目文档/`、`plugins/`、`workflows/` | `common`、`javascript`、`typescript`、`project-docs/js-ts`、`product-pm`、`ui-design`、`project-docs/ui-design` | **严禁**套用 `rule-authoring`（不得强行把业务代码文档、PRD 或技术文档写成 `# 01 - ` 规则正文格式） |
 | **作用域 B · 底层规则正文维护（元规则）** | **仅限** `rulepacks/` 下的底层规则正文（`rulepacks/**/*.md`，不含 `rulepacks/README.md`） | `common`、`rule-authoring` | **严禁**脱离 `rule-authoring` 编写规则正文；**严禁**将 `rule-authoring` 扩散到软件源码、PRD 或普通技术文档 |
 
 ## 2. 规则单一权威来源与本仓同步
@@ -29,7 +29,8 @@
 - **测试与静态检查**：统一使用 Node 原生 `node:test` + `node:assert/strict` 与 `tsc --noEmit`；仓库当前未引入 ESLint / Prettier / Jest / Vitest，禁止因共享规则示例擅自添加。
 - **产品与 UI 事实**：
   - 遵循 `AGENTS.md` 中的桌面极简风格（不添加段落式介绍、功能解释或重复说明；所有下拉框使用自定义组件，禁用系统原生下拉框）。
-  - 桌面端 UI 协同参考当前定稿 Figma 设计稿（文件 Key：`3tPcBDcNjByW8JvSRcaAux`，页面 `01 品牌与组件` / `02 界面设计`）与 `packages/desktop-app/` 代码实现。
+  - 桌面端 UI 协同参考当前定稿 Figma 设计稿（文件 Key：`3tPcBDcNjByW8JvSRcaAux`，页面 `00_设计基础` / `01_界面设计`）与 `packages/desktop-app/` 代码实现。
+  - 本项目已明确采用新的 Figma 命名规范：Page 用两位序号加下划线，画板用模块码与 S 序号；旧页面名称不再作为沿用例外。
   - 智枢软件本体为桌面端 / CLI 工具，不涉及 XR 头显渲染与空间交互；开发智枢本体时**不适用** `ui-design/其他规则/07-XR空间界面规范.md` 与 `product-pm/其他规则/03-XR产品体验与验收准出规则.md`。
 
 ## 4. 项目文档目录与维护事实

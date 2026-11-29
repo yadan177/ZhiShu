@@ -1,6 +1,7 @@
 import { build } from "esbuild";
 
 await Promise.all([
+  ...["improvement-library", "evolution-reviewer", "improvement-operations", "improvement-publication", "plugin-updates"].map((name) => build({ entryPoints: [`electron/${name}.ts`], outfile: `build/${name}.cjs`, bundle: true, platform: "node", format: "cjs", target: "node22", external: ["tar", "yaml"], loader: { ".md": "text", ".yaml": "text", ".svg": "text" } })),
   build({
     entryPoints: ["electron/main.ts"],
     outfile: "build/main.cjs",
@@ -109,6 +110,7 @@ await Promise.all([
     target: "node22",
     external: ["tar", "yaml"],
   }),
+  build({ entryPoints: ["electron/rule-library.ts"], outfile: "build/rule-library.cjs", bundle: true, platform: "node", format: "cjs", target: "node22", external: ["tar", "yaml"] }),
   build({
     entryPoints: ["electron/evolution-operations.ts"],
     outfile: "build/evolution-operations.cjs",
