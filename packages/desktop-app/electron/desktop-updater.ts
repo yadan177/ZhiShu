@@ -19,11 +19,6 @@ const CONNECT_TIMEOUT_MS = 25_000;
 const STREAM_IDLE_TIMEOUT_MS = 45_000;
 const HEX_64 = /^[a-f0-9]{64}$/i;
 
-function combineSignalWithTimeout(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  return signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
-}
-
 async function readChunkWithIdleTimeout(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   idleMs: number,
@@ -114,12 +109,21 @@ async function fetchTrusted(
   }
   let currentUrl = initialUrl;
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    const response = await fetcher(currentUrl, {
-      redirect: "manual",
-      headers: { "User-Agent": "ZhiShu-Desktop" },
-      signal: combineSignalWithTimeout(options.signal, CONNECT_TIMEOUT_MS),
-    });
+    const connection = new AbortController();
+    const timer = setTimeout(() => connection.abort(new DOMException("连接软件更新服务超时", "TimeoutError")), CONNECT_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetcher(currentUrl, {
+        redirect: "manual",
+        headers: { "User-Agent": "ZhiShu-Desktop" },
+        signal: options.signal ? AbortSignal.any([options.signal, connection.signal]) : connection.signal,
+      });
+    } finally {
+      // 响应头到达后停止连接计时；正文由空闲超时监管，用户取消仍传递到网络请求。
+      clearTimeout(timer);
+    }
     if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => {});
       const location = response.headers.get("location");
       if (!location) throw new Error("下载重定向缺少目标地址");
       const nextUrl = new URL(location, currentUrl).toString();
@@ -130,6 +134,7 @@ async function fetchTrusted(
       continue;
     }
     if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
       throw new Error(`下载软件更新失败（HTTP ${response.status}）`);
     }
     return response;
@@ -181,10 +186,25 @@ export async function resolveExpectedSha256(
   let sumsHash: string | undefined;
   if (release.checksumUrl) {
     const response = await fetchTrusted(release.checksumUrl, options);
-    const text = await response.text();
-    if (Buffer.byteLength(text, "utf8") > MAX_CHECKSUM_BYTES) {
-      throw new Error("校验清单体积异常，已中止更新");
+    const chunks: Uint8Array[] = [];
+    let bytes = 0;
+    if (response.body) {
+      const reader = response.body.getReader();
+      try {
+        for (;;) {
+          const { done, value } = await readChunkWithIdleTimeout(reader, STREAM_IDLE_TIMEOUT_MS, options.signal);
+          if (done) break;
+          if (!value) continue;
+          bytes += value.byteLength;
+          if (bytes > MAX_CHECKSUM_BYTES) throw new Error("校验清单体积异常，已中止更新");
+          chunks.push(value);
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+      }
     }
+    const text = Buffer.concat(chunks).toString("utf8");
     sumsHash = parseSha256Sums(text, release.installerName);
     if (!sumsHash) {
       throw new Error("校验清单中缺少当前平台安装包的 SHA-256 记录");
