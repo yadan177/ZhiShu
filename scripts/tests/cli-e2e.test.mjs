@@ -18,7 +18,7 @@ function expectExit(result, code, context) {
   assert.equal(result.status, code, `${context}\n${result.stdout}\n${result.stderr}`);
 }
 
-test("CLI 可选择四个平台，共用 AGENTS.md 并安全更新、卸载", async () => {
+test("CLI 可选择四个平台，按平台生成入口并安全更新、卸载", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "agentrulekit-cli-platforms-"));
   try {
     const source = path.join(root, "source");
@@ -35,13 +35,32 @@ test("CLI 可选择四个平台，共用 AGENTS.md 并安全更新、卸载", as
     assert.deepEqual(config.targets, targets);
     assert.deepEqual(Object.keys(lock.targets), targets);
     assert.equal((await readFile(path.join(project, "AGENTS.md"), "utf8")).split("<!-- agent-rule:start -->").length - 1, 1);
+    assert.ok(lock.managedEntryFiles[".codebuddy/rules/agentrulekit.md"]);
+    assert.match(await readFile(path.join(project, ".codebuddy/rules/agentrulekit.md"), "utf8"), /\.agent-rules\/project-docs\/go\//);
     const rule = path.join(source, "rulepacks", "common", "entry.md");
     await writeFile(rule, `${await readFile(rule, "utf8")}\n多平台测试更新。\n`);
     expectExit(command("update", project, "--apply"), 0, "多平台更新");
     expectExit(command("validate", project), 0, "更新后校验");
     expectExit(command("uninstall", project, "--apply"), 0, "多平台卸载");
     assert.equal(await readFile(path.join(project, "AGENTS.md"), "utf8"), "# 已有项目说明\n");
+    await assert.rejects(readFile(path.join(project, ".codebuddy/rules/agentrulekit.md"), "utf8"), { code: "ENOENT" });
     assert.equal(command("init", project, "--source-workspace", source, "--targets", "unknown").status, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("CLI 仅选 WorkBuddy 时不生成 AGENTS.md", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "agentrulekit-cli-workbuddy-"));
+  try {
+    const source = path.join(root, "source");
+    const project = path.join(root, "project");
+    await mkdir(project);
+    await cp(path.join(repository, "rulepacks"), path.join(source, "rulepacks"), { recursive: true });
+    await writeFile(path.join(project, "go.mod"), "module example.com/workbuddy\n");
+    expectExit(command("init", project, "--source-workspace", source, "--targets", "workbuddy"), 0, "WorkBuddy 安装");
+    expectExit(command("validate", project), 0, "WorkBuddy 校验");
+    await assert.rejects(readFile(path.join(project, "AGENTS.md"), "utf8"), { code: "ENOENT" });
+    assert.match(await readFile(path.join(project, ".codebuddy/rules/agentrulekit.md"), "utf8"), /\.agent-rules\/go\//);
+    expectExit(command("uninstall", project, "--apply"), 0, "WorkBuddy 卸载");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

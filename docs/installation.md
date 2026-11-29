@@ -4,7 +4,7 @@
 
 - `agentrulekit` CLI 安装在个人电脑，负责检测、下载、校验和更新。
 - Codex 插件安装在个人 Codex 环境，提供对话工作流与后台版本提醒。它不是规则正文的存储位置。
-- 选定的规则包复制进业务项目的 `.agent-rules/`，与 `agent-rules.yaml`、`.agent-rules.lock.json` 和 `AGENTS.md` 一同提交 Git。项目本地规则写在 `.agent-rules/overrides.md`。
+- 选定的规则包复制进业务项目的 `.agent-rules/`，与 `agent-rules.yaml`、`.agent-rules.lock.json` 和所选平台入口一同提交 Git。已发布版本的入口是 `AGENTS.md`；当前源码还可按平台生成 WorkBuddy 薄入口。项目本地规则写在 `.agent-rules/overrides.md`。
 
 从 `v0.1.2` 起，如果规则源包含根目录的普通文本 `LICENSE`，安装器还会把它复制为业务项目中的 `.agent-rules/LICENSE`，记录在锁文件并纳入后续差异预览和完整性校验。已有同名未知文件时会停止，不会覆盖。已发布的 `v0.1.0`、`v0.1.1` GitHub Release 不含该文件，不能因此补出一份许可文本；此文件也不能代替对各规则正文中第三方材料的逐项权利核对。
 
@@ -25,7 +25,7 @@ agent-rule validate /absolute/path/to/project
 
 `agentrulekit@0.1.5` 已在 npm 公开发布；上面的安装命令已在隔离环境从 npm 注册表验证。`v0.1.5` GitHub Release 也已可用；Go、TypeScript、Unity 临时工程通过本版同版本验收，正式 npm 包另在临时项目通过卸载摘要、详细预览和应用验收。请仍先在临时工程试用，再决定是否安装到现有业务项目。
 
-[桌面版 1.1.0](https://github.com/yadan177/AgentRuleKit/releases/tag/desktop-v1.1.0) 支持选择多个读取 `AGENTS.md` 的平台。仓库源码构建后的 CLI 也可运行 `node packages/cli/dist/index.js init /absolute/path/to/project --targets codex,qoder,cursor,workbuddy`。规则正文在 `.agent-rules/` 只安装一份，`AGENTS.md` 只有一个受控入口；配置与锁文件记录所选平台。已发布的 `agentrulekit@0.1.5` 不支持此参数或多目标配置，不能用它管理桌面版创建的多平台项目；请继续使用桌面版更新或卸载。其他平台现有的原生规则文件不会被修改。
+[桌面版 1.1.0](https://github.com/yadan177/AgentRuleKit/releases/tag/desktop-v1.1.0) 支持多选平台，已发布版本为四个平台共用 `AGENTS.md`。当前仓库源码已调整：Codex、Qoder、Cursor 共用一个 `AGENTS.md` 受控区块；选择 WorkBuddy 时生成 `.codebuddy/rules/agentrulekit.md`，仅选 WorkBuddy 不新建 `AGENTS.md`。两种入口都指向 `.agent-rules/` 中同一份规则。已有 WorkBuddy 项目可先预览更新，确认移除旧受控区块并加入薄入口。源码构建后的 CLI 可用 `node packages/cli/dist/index.js init /absolute/path/to/project --targets codex,qoder,cursor,workbuddy` 指定平台。已发布的 `agentrulekit@0.1.5` 不支持此参数或多目标配置，不能用它管理桌面版创建的多平台项目；请继续使用桌面版更新或卸载。其他平台现有的原生规则文件不会被修改。
 
 `init` 会先打印检测到的技术栈依据和建议规则包，然后尝试安装；它不会等待二次确认。若希望先判断技术栈而不写入项目，只运行 `detect`。规则更新与首次初始化不同，始终先用 `diff` 审查，再显式执行 `update --apply`。
 
@@ -72,7 +72,7 @@ agent-rule uninstall /absolute/path/to/project --apply
 
 从 `v0.1.5` 起，第一条命令只显示卸载摘要及保留文件清单；如需逐行审查所有删除内容，运行带 `--details` 的第二条命令。`--apply` 会重新核对计划后才写入，成功时只显示结果摘要。已发布的 `agentrulekit@0.1.4` 仍默认打印完整差异，也没有 `--details` 参数。
 
-卸载无需访问 GitHub，只删除锁文件登记且未被手工修改的规则文件、项目配置和锁文件。`AGENTS.md` 只移除 AgentRuleKit 受控区块；文件完全由该区块组成时才删除整个文件。`.agent-rules/overrides.md` 和其他非受管内容原地保留。配置、锁文件或受管文件异常时命令会停止，可先用 `recover` 处理已中断事务。此命令不会卸载个人电脑上的 CLI 或 Codex 插件。
+卸载无需访问 GitHub，只删除锁文件登记且未被手工修改的规则文件、项目配置和锁文件。`AGENTS.md` 只移除 AgentRuleKit 受控区块；文件完全由该区块组成时才删除整个文件。当前源码还会按锁文件摘要移除 WorkBuddy 薄入口。`.agent-rules/overrides.md`、`CODEBUDDY.md` 和其他非受管内容原地保留。配置、锁文件或受管文件异常时命令会停止，可先用 `recover` 处理已中断事务。此命令不会卸载个人电脑上的 CLI 或 Codex 插件。
 
 ## 本地开发与离线试用
 

@@ -68,19 +68,22 @@ export function parseProjectLock(content: string): ProjectLock {
     !["workspace", "github"].includes(String(value.sourceType)) || typeof value.source !== "string" || !value.source ||
     !isStringMap(value.rulepacks) || !isStringMap(value.targets) || !isStringMap(value.managedFiles) ||
     Object.keys(value.rulepacks).length === 0 || Object.keys(value.targets).length === 0 || Object.keys(value.targets).length > 16 || Object.keys(value.managedFiles).length > 5000 ||
-    typeof value.managedBlockDigest !== "string" || !DIGEST_PATTERN.test(value.managedBlockDigest)) {
+    (value.managedBlockDigest === undefined && (!isStringMap(value.managedEntryFiles) || Object.keys(value.managedEntryFiles).length === 0))) {
     throw new Error("锁文件缺少必需字段或字段类型不合法");
   }
-  const allowed = new Set(["$schema", "schemaVersion", "toolkitVersion", "sourceType", "source", "sourceVersion", "sourceDigest", "sourceCommit", "rulepacks", "targets", "managedFiles", "managedBlockDigest", "entryOrigin"]);
+  const allowed = new Set(["$schema", "schemaVersion", "toolkitVersion", "sourceType", "source", "sourceVersion", "sourceDigest", "sourceCommit", "rulepacks", "targets", "managedFiles", "managedBlockDigest", "entryOrigin", "managedEntryFiles"]);
   if (Object.keys(value).some((key) => !allowed.has(key)) ||
     Object.values(value.rulepacks).some((version) => !VERSION_PATTERN.test(version)) ||
     Object.values(value.targets).some((version) => !VERSION_PATTERN.test(version)) ||
     Object.keys(value.targets).some((target) => !/^[a-z0-9][a-z0-9-]*$/.test(target)) ||
     Object.values(value.managedFiles).some((hash) => !DIGEST_PATTERN.test(hash)) ||
+    (value.managedEntryFiles !== undefined && (!isStringMap(value.managedEntryFiles) || Object.keys(value.managedEntryFiles).length === 0 || Object.keys(value.managedEntryFiles).length > 8 ||
+      Object.values(value.managedEntryFiles).some((hash) => !DIGEST_PATTERN.test(hash)))) ||
+    (value.managedBlockDigest !== undefined && (typeof value.managedBlockDigest !== "string" || !DIGEST_PATTERN.test(value.managedBlockDigest))) ||
     (value.sourceVersion !== undefined && (typeof value.sourceVersion !== "string" || !VERSION_PATTERN.test(value.sourceVersion))) ||
     (value.sourceDigest !== undefined && (typeof value.sourceDigest !== "string" || !DIGEST_PATTERN.test(value.sourceDigest))) ||
     (value.sourceCommit !== undefined && (typeof value.sourceCommit !== "string" || !COMMIT_PATTERN.test(value.sourceCommit))) ||
-    (value.entryOrigin !== undefined && !["existing", "generated"].includes(String(value.entryOrigin)))) {
+    (value.entryOrigin !== undefined && (!value.managedBlockDigest || !["existing", "generated"].includes(String(value.entryOrigin))))) {
     throw new Error("锁文件包含未知字段、非法版本或无效摘要");
   }
   return value as unknown as ProjectLock;
@@ -134,6 +137,37 @@ function isManagedPath(relativePath: string): boolean {
   if (!relativePath.startsWith(".agent-rules/") || relativePath.includes("\\")) return false;
   const segments = relativePath.split("/");
   return segments.length > 1 && segments.every((segment) => segment !== "" && segment !== "." && segment !== "..");
+}
+
+function wantsPrimaryEntry(config: ProjectConfig, adapter: TargetAdapter): boolean {
+  const targets = adapter.entryTargets ?? adapter.compatibleTargets ?? [adapter.id];
+  return config.targets.some((target) => targets.includes(target));
+}
+
+export function entryLayoutNeedsUpdate(config: ProjectConfig, lock: ProjectLock, adapter: TargetAdapter): boolean {
+  if (wantsPrimaryEntry(config, adapter) !== !!lock.managedBlockDigest) return true;
+  for (const additional of adapter.additionalEntries ?? []) {
+    if (config.targets.includes(additional.target) !== Object.hasOwn(lock.managedEntryFiles ?? {}, additional.file)) return true;
+  }
+  return false;
+}
+
+function nativeEntryPaths(adapter: TargetAdapter): Set<string> {
+  return new Set((adapter.additionalEntries ?? []).map((entry) => entry.file));
+}
+
+function removeManagedEntry(content: string, block: string, origin?: "existing" | "generated"): string | undefined {
+  const start = content.indexOf(block);
+  const prefix = content.slice(0, start);
+  const suffix = content.slice(start + block.length);
+  if (origin === "existing") {
+    if (content === `${block}\n`) return "";
+    if (prefix.endsWith("\n\n") && suffix.startsWith("\n")) return `${prefix.slice(0, -2)}${suffix.slice(1)}`;
+    return `${prefix}${suffix}`;
+  }
+  if (origin === "generated") return `${prefix}${suffix.startsWith("\n") ? suffix.slice(1) : suffix}` || undefined;
+  if (content !== `${block}\n`) return `${prefix.endsWith("\n\n") ? prefix.slice(0, -1) : prefix}${suffix.startsWith("\n") ? suffix.slice(1) : suffix}`;
+  return undefined;
 }
 
 function isPackRulePath(relativePath: unknown): relativePath is string {
@@ -330,7 +364,7 @@ function assertSupportedConfig(config: ProjectConfig, adapter?: TargetAdapter): 
 interface PreparedProject {
   plan: ProjectPlan;
   files: Map<string, string>;
-  entryContent: string;
+  entryContent?: string;
   lock: ProjectLock;
   oldLock?: ProjectLock;
 }
@@ -349,6 +383,7 @@ async function hasSymlinkAncestor(base: string, relativePath: string): Promise<b
     try {
       if ((await lstat(current)).isSymbolicLink()) return true;
     } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOTDIR") return false;
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
@@ -395,6 +430,33 @@ async function inspectLockedManagedFiles(root: string, lock: ProjectLock): Promi
   }
   for (const relativePath of expected) {
     if (!Object.hasOwn(lock.managedFiles ?? {}, relativePath)) issues.push({ code: "missing-managed-lock", message: `锁文件缺少已安装规则文件：${relativePath}` });
+  }
+  return issues;
+}
+
+async function inspectLockedEntryFiles(root: string, lock: ProjectLock, adapter: TargetAdapter): Promise<ValidationIssue[]> {
+  const issues: ValidationIssue[] = [];
+  const allowed = nativeEntryPaths(adapter);
+  for (const [relativePath, expectedDigest] of Object.entries(lock.managedEntryFiles ?? {})) {
+    if (!allowed.has(relativePath)) {
+      issues.push({ code: "unsafe-lock-path", message: `锁文件包含未知平台入口：${relativePath}` });
+      continue;
+    }
+    if (await hasSymlinkAncestor(root, relativePath)) {
+      issues.push({ code: "symlink-path", message: `平台入口路径包含符号链接：${relativePath}` });
+      continue;
+    }
+    const absolutePath = resolveInside(root, relativePath);
+    let stat;
+    try { stat = await lstat(absolutePath); }
+    catch (error) {
+      if (!["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      issues.push({ code: "missing-managed-entry", message: `受管平台入口缺失：${relativePath}` });
+      continue;
+    }
+    if (!stat.isFile() || digest(await readFile(absolutePath, "utf8")) !== expectedDigest) {
+      issues.push({ code: "managed-entry-drift", message: `受管平台入口已发生漂移：${relativePath}` });
+    }
   }
   return issues;
 }
@@ -469,11 +531,15 @@ async function prepareProject(root: string, config: ProjectConfig, adapter: Targ
       }
     }
   }
+  const primaryRequested = wantsPrimaryEntry(config, adapter);
   const entryPath = path.join(resolvedRoot, adapter.entryFile);
   const lockPath = path.join(resolvedRoot, ".agent-rules.lock.json");
   const conflicts: ValidationIssue[] = [];
   const linkedControls = new Set<string>();
-  for (const controlPath of [adapter.entryFile, ".agent-rules.lock.json", "agent-rules.yaml"]) {
+  const relevantEntries = (adapter.additionalEntries ?? [])
+    .filter((entry) => config.targets.includes(entry.target))
+    .map((entry) => entry.file);
+  for (const controlPath of [adapter.entryFile, ".agent-rules.lock.json", "agent-rules.yaml", ...relevantEntries]) {
     if (await hasSymlinkAncestor(resolvedRoot, controlPath)) {
       linkedControls.add(controlPath);
       conflicts.push({ code: "symlink-path", message: `控制文件是符号链接：${controlPath}` });
@@ -483,20 +549,30 @@ async function prepareProject(root: string, config: ProjectConfig, adapter: Targ
   const oldEntry = entryExisted ? await readFile(entryPath, "utf8") : "";
   const oldLockContent = !linkedControls.has(".agent-rules.lock.json") && (await exists(lockPath)) ? await readFile(lockPath, "utf8") : undefined;
   const oldLock = oldLockContent ? parseProjectLock(oldLockContent) : undefined;
-  const entryOrigin = oldLock ? oldLock.entryOrigin : entryExisted ? "existing" : "generated";
+  const entryOrigin = oldLock?.managedBlockDigest ? oldLock.entryOrigin : entryExisted ? "existing" : "generated";
   if (oldLock && snapshot) assertReleaseNotOlder(oldLock, snapshot);
   const entries = Object.fromEntries(packs.map(({ manifest }) => [manifest.id, manifest.entry as string]));
-  const block = adapter.renderManagedBlock(config, entries);
-  if (!block.startsWith(adapter.blockStart) || !block.endsWith(adapter.blockEnd)) {
+  const block = primaryRequested ? adapter.renderManagedBlock(config, entries) : undefined;
+  if (block && (!block.startsWith(adapter.blockStart) || !block.endsWith(adapter.blockEnd))) {
     throw new Error(`适配器 ${adapter.id} 生成的受控区块边界不合法`);
   }
-  const entryContent = mergeManagedBlock(oldEntry, block, adapter);
+  const oldBlock = oldLock?.managedBlockDigest ? extractManagedBlock(oldEntry, adapter) : undefined;
+  let entryContent: string | undefined = entryExisted ? oldEntry : undefined;
+  if (block) entryContent = mergeManagedBlock(oldEntry, block, adapter);
+  else if (oldLock?.managedBlockDigest && oldBlock) entryContent = removeManagedEntry(oldEntry, oldBlock, oldLock.entryOrigin);
+  const nativeEntries = new Map<string, string>();
+  for (const additional of adapter.additionalEntries ?? []) {
+    if (config.targets.includes(additional.target)) nativeEntries.set(additional.file, additional.render(config, entries));
+  }
   const files = new Map<string, string>();
   const managedFiles: Record<string, string> = {};
   const license = await loadOptionalLicense(sourceRoot);
   if (license !== undefined) files.set(MANAGED_LICENSE, license);
-  if (oldLock) conflicts.push(...await inspectLockedManagedFiles(resolvedRoot, oldLock));
-  if (!oldLock && oldEntry.includes(adapter.blockStart)) {
+  if (oldLock) {
+    conflicts.push(...await inspectLockedManagedFiles(resolvedRoot, oldLock));
+    conflicts.push(...await inspectLockedEntryFiles(resolvedRoot, oldLock, adapter));
+  }
+  if (primaryRequested && !oldLock && oldEntry.includes(adapter.blockStart)) {
     conflicts.push({ code: "unknown-managed-block", message: `${adapter.entryFile} 已含受控区块，但缺少可验证的锁文件` });
   }
 
@@ -522,8 +598,8 @@ async function prepareProject(root: string, config: ProjectConfig, adapter: Targ
     rulepacks: Object.fromEntries(packs.map(({ manifest }) => [manifest.id, manifest.version])),
     targets: Object.fromEntries(config.targets.map((target) => [target, TOOLKIT_VERSION])),
     managedFiles,
-    managedBlockDigest: digest(block),
-    ...(entryOrigin ? { entryOrigin } : {}),
+    ...(block ? { managedBlockDigest: digest(block), entryOrigin } : {}),
+    ...(nativeEntries.size ? { managedEntryFiles: Object.fromEntries([...nativeEntries].map(([file, content]) => [file, digest(content)])) } : {}),
   };
   const changes: ProjectChange[] = [];
   const candidates = new Set([...Object.keys(oldLock?.managedFiles ?? {}), ...files.keys()]);
@@ -551,12 +627,38 @@ async function prepareProject(root: string, config: ProjectConfig, adapter: Targ
     }
   }
   if (oldLock?.managedBlockDigest) {
-    const oldBlock = extractManagedBlock(oldEntry, adapter) ?? "";
-    if (digest(oldBlock) !== oldLock.managedBlockDigest) {
+    if (digest(oldBlock ?? "") !== oldLock.managedBlockDigest) {
       conflicts.push({ code: "managed-block-drift", message: `${adapter.entryFile} 受控区块已被手工修改` });
     }
   }
-  if (oldEntry !== entryContent) changes.push({ path: adapter.entryFile, action: oldEntry ? "modify" : "add", before: oldEntry || undefined, after: entryContent });
+  const beforeEntry = entryExisted ? oldEntry : undefined;
+  if (beforeEntry !== entryContent) changes.push({ path: adapter.entryFile, action: entryContent === undefined ? "remove" : beforeEntry === undefined ? "add" : "modify", before: beforeEntry, after: entryContent });
+  const allowedNative = nativeEntryPaths(adapter);
+  for (const relativePath of [...new Set([...Object.keys(oldLock?.managedEntryFiles ?? {}), ...nativeEntries.keys()])].sort()) {
+    if (!allowedNative.has(relativePath)) continue;
+    if (linkedControls.has(relativePath)) continue;
+    const absolutePath = resolveInside(resolvedRoot, relativePath);
+    let before: string | undefined;
+    try {
+      const stat = await lstat(absolutePath);
+      if (!stat.isFile()) {
+        conflicts.push({ code: "invalid-entry-type", message: `平台入口不是普通文件：${relativePath}` });
+        continue;
+      }
+      before = await readFile(absolutePath, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOTDIR") {
+        conflicts.push({ code: "invalid-entry-path", message: `平台入口的上级路径不是目录：${relativePath}` });
+        continue;
+      }
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    const after = nativeEntries.get(relativePath);
+    if (before !== undefined && !oldLock?.managedEntryFiles?.[relativePath]) {
+      conflicts.push({ code: "unknown-entry-collision", message: `拒绝接管已有平台入口：${relativePath}` });
+    }
+    if (before !== after) changes.push({ path: relativePath, action: before === undefined ? "add" : after === undefined ? "remove" : "modify", before, after });
+  }
   const newLockContent = `${JSON.stringify(lock, null, 2)}\n`;
   if (oldLockContent !== newLockContent) changes.push({ path: ".agent-rules.lock.json", action: oldLockContent ? "modify" : "add", before: oldLockContent, after: newLockContent });
   if (await hasSymlinkAncestor(resolvedRoot, ".agent-rules")) {
@@ -603,6 +705,7 @@ async function applyProjectUnlocked(root: string, config: ProjectConfig, adapter
   const lockPath = path.join(resolvedRoot, ".agent-rules.lock.json");
   const configPath = path.join(resolvedRoot, "agent-rules.yaml");
   const snapshots = new Map<string, string | undefined>();
+  const nativePaths = [...new Set([...Object.keys(prepared.oldLock?.managedEntryFiles ?? {}), ...Object.keys(prepared.lock.managedEntryFiles ?? {})])];
   let movedRules = false;
   let installedRules = false;
   let completed = false;
@@ -622,13 +725,13 @@ async function applyProjectUnlocked(root: string, config: ProjectConfig, adapter
       await mkdir(path.dirname(target), { recursive: true });
       await writeFile(target, content, "utf8");
     }
-    for (const filePath of [entryPath, lockPath, ...(configContent === undefined ? [] : [configPath])]) {
+    for (const filePath of [entryPath, lockPath, ...(configContent === undefined ? [] : [configPath]), ...nativePaths.map((relativePath) => resolveInside(resolvedRoot, relativePath))]) {
       snapshots.set(filePath, (await exists(filePath)) ? await readFile(filePath, "utf8") : undefined);
     }
     await writeFile(path.join(transaction, "journal.json"), JSON.stringify({
-      schemaVersion: 1,
+      schemaVersion: 2,
       hadRules: await exists(rulesDirectory),
-      snapshots: Object.fromEntries([...snapshots].map(([filePath, content]) => [path.basename(filePath), content ?? null])),
+      snapshots: Object.fromEntries([...snapshots].map(([filePath, content]) => [toPortablePath(path.relative(resolvedRoot, filePath)), content ?? null])),
     }), "utf8");
     if (await exists(rulesDirectory)) {
       await rename(rulesDirectory, backup);
@@ -636,7 +739,22 @@ async function applyProjectUnlocked(root: string, config: ProjectConfig, adapter
     }
     await rename(staging, rulesDirectory);
     installedRules = true;
-    await writeFile(entryPath, prepared.entryContent, "utf8");
+    if (prepared.plan.changes.some((change) => change.path === adapter.entryFile)) {
+      if (prepared.entryContent === undefined) await rm(entryPath, { force: true });
+      else await writeFile(entryPath, prepared.entryContent, "utf8");
+    }
+    for (const relativePath of nativePaths) {
+      const target = resolveInside(resolvedRoot, relativePath);
+      const next = prepared.plan.changes.find((change) => change.path === relativePath);
+      if (!next) continue;
+      if (next.after === undefined) {
+        await rm(target);
+        await pruneEmptyEntryDirectories(resolvedRoot, relativePath);
+      } else {
+        await mkdir(path.dirname(target), { recursive: true });
+        await writeFile(target, next.after, "utf8");
+      }
+    }
     await writeFile(lockPath, `${JSON.stringify(prepared.lock, null, 2)}\n`, "utf8");
     if (configContent !== undefined) await writeFile(configPath, configContent, "utf8");
     completed = true;
@@ -644,8 +762,15 @@ async function applyProjectUnlocked(root: string, config: ProjectConfig, adapter
   } catch (error) {
     try {
       for (const [filePath, content] of snapshots) {
-        if (content === undefined) await rm(filePath, { force: true });
-        else await writeFile(filePath, content, "utf8");
+        if (content === undefined) {
+          await rm(filePath, { force: true });
+          if (nativePaths.some((relativePath) => filePath === resolveInside(resolvedRoot, relativePath))) {
+            await pruneEmptyEntryDirectories(resolvedRoot, toPortablePath(path.relative(resolvedRoot, filePath)));
+          }
+        } else {
+          await mkdir(path.dirname(filePath), { recursive: true });
+          await writeFile(filePath, content, "utf8");
+        }
       }
       if (installedRules) await rm(rulesDirectory, { recursive: true, force: true });
       if (movedRules) await rename(backup, rulesDirectory);
@@ -704,11 +829,43 @@ export async function listRetainedRulePaths(root: string, managedFiles: Record<s
   return retained.sort();
 }
 
+async function listRetainedNativePaths(root: string, managedEntries: Record<string, string>, adapter: TargetAdapter): Promise<string[]> {
+  const retained = new Set<string>();
+  const visit = async (relativeDirectory: string): Promise<void> => {
+    for (const entry of await readdir(path.join(root, relativeDirectory), { withFileTypes: true })) {
+      const relativePath = path.posix.join(relativeDirectory, entry.name);
+      if (entry.isDirectory()) await visit(relativePath);
+      else if (!Object.hasOwn(managedEntries, relativePath)) retained.add(relativePath);
+    }
+  };
+  for (const directory of new Set((adapter.additionalEntries ?? []).map((entry) => path.posix.dirname(entry.file)))) {
+    try {
+      if (!await hasSymlinkAncestor(root, directory) && (await lstat(path.join(root, directory))).isDirectory()) await visit(directory);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+  return [...retained].sort();
+}
+
 async function pruneEmptyManagedDirectories(staging: string, relativePath: string): Promise<void> {
   let directory = path.dirname(resolveInside(staging, relativePath));
   while (directory !== staging) {
     if ((await readdir(directory)).length) break;
     await rmdir(directory);
+    directory = path.dirname(directory);
+  }
+}
+
+async function pruneEmptyEntryDirectories(root: string, relativePath: string): Promise<void> {
+  let directory = path.dirname(resolveInside(root, relativePath));
+  while (directory !== path.resolve(root)) {
+    try {
+      if ((await readdir(directory)).length) break;
+      await rmdir(directory);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
     directory = path.dirname(directory);
   }
 }
@@ -719,32 +876,27 @@ async function planUninstallInternal(root: string, adapter: TargetAdapter, ownsW
   if (!validation.valid) return { changes: [], retainedPaths: [], conflicts: validation.issues };
 
   const lock = await loadProjectLock(resolvedRoot);
-  const entryPath = path.join(resolvedRoot, adapter.entryFile);
-  const entryContent = await readFile(entryPath, "utf8");
-  const block = extractManagedBlock(entryContent, adapter);
-  if (!block) throw new Error(`${adapter.entryFile} 中没有完整的 AgentRuleKit 受控区块`);
-  const start = entryContent.indexOf(block);
-  const prefix = entryContent.slice(0, start);
-  const suffix = entryContent.slice(start + block.length);
-  let entryAfter: string | undefined;
-  if (lock.entryOrigin === "existing") {
-    if (entryContent === `${block}\n`) entryAfter = "";
-    else if (prefix.endsWith("\n\n") && suffix.startsWith("\n")) entryAfter = `${prefix.slice(0, -2)}${suffix.slice(1)}`;
-    else entryAfter = `${prefix}${suffix}`;
-  } else if (lock.entryOrigin === "generated") {
-    entryAfter = `${prefix}${suffix.startsWith("\n") ? suffix.slice(1) : suffix}` || undefined;
-  } else if (entryContent !== `${block}\n`) {
-    entryAfter = `${prefix.endsWith("\n\n") ? prefix.slice(0, -1) : prefix}${suffix.startsWith("\n") ? suffix.slice(1) : suffix}`;
-  }
   const changes: ProjectChange[] = [];
   for (const relativePath of Object.keys(lock.managedFiles).sort()) {
     changes.push({ path: relativePath, action: "remove", before: await readFile(resolveInside(resolvedRoot, relativePath), "utf8") });
   }
-  changes.push({ path: adapter.entryFile, action: entryAfter === undefined ? "remove" : "modify", before: entryContent, after: entryAfter });
+  if (lock.managedBlockDigest) {
+    const entryContent = await readFile(path.join(resolvedRoot, adapter.entryFile), "utf8");
+    const block = extractManagedBlock(entryContent, adapter);
+    if (!block) throw new Error(`${adapter.entryFile} 中没有完整的 AgentRuleKit 受控区块`);
+    const entryAfter = removeManagedEntry(entryContent, block, lock.entryOrigin);
+    changes.push({ path: adapter.entryFile, action: entryAfter === undefined ? "remove" : "modify", before: entryContent, after: entryAfter });
+  }
+  for (const relativePath of Object.keys(lock.managedEntryFiles ?? {}).sort()) {
+    changes.push({ path: relativePath, action: "remove", before: await readFile(resolveInside(resolvedRoot, relativePath), "utf8") });
+  }
   for (const relativePath of ["agent-rules.yaml", ".agent-rules.lock.json"]) {
     changes.push({ path: relativePath, action: "remove", before: await readFile(path.join(resolvedRoot, relativePath), "utf8") });
   }
-  return { changes, retainedPaths: await listRetainedRulePaths(resolvedRoot, lock.managedFiles), conflicts: [] };
+  return { changes, retainedPaths: [
+    ...await listRetainedRulePaths(resolvedRoot, lock.managedFiles),
+    ...await listRetainedNativePaths(resolvedRoot, lock.managedEntryFiles ?? {}, adapter),
+  ], conflicts: [] };
 }
 
 export async function planUninstall(root: string, adapter: TargetAdapter): Promise<UninstallPlan> {
@@ -766,7 +918,7 @@ async function applyUninstallUnlocked(root: string, adapter: TargetAdapter, expe
   const entryPath = path.join(resolvedRoot, adapter.entryFile);
   const lockPath = path.join(resolvedRoot, ".agent-rules.lock.json");
   const configPath = path.join(resolvedRoot, "agent-rules.yaml");
-  const snapshots = new Map<string, string>();
+  const snapshots = new Map<string, string | undefined>();
   let journalWritten = false;
   let movedRules = false;
   let installedRules = false;
@@ -780,26 +932,39 @@ async function applyUninstallUnlocked(root: string, adapter: TargetAdapter, expe
         await pruneEmptyManagedDirectories(staging, relativePath);
       }
     }
-    for (const filePath of [entryPath, lockPath, configPath]) snapshots.set(filePath, await readFile(filePath, "utf8"));
+    const nativePaths = Object.keys((await loadProjectLock(resolvedRoot)).managedEntryFiles ?? {});
+    for (const filePath of [entryPath, lockPath, configPath, ...nativePaths.map((relativePath) => resolveInside(resolvedRoot, relativePath))]) {
+      snapshots.set(filePath, await exists(filePath) ? await readFile(filePath, "utf8") : undefined);
+    }
     await writeFile(path.join(transaction, "journal.json"), JSON.stringify({
-      schemaVersion: 1,
+      schemaVersion: 2,
       hadRules: true,
-      snapshots: Object.fromEntries([...snapshots].map(([filePath, content]) => [path.basename(filePath), content])),
+      snapshots: Object.fromEntries([...snapshots].map(([filePath, content]) => [toPortablePath(path.relative(resolvedRoot, filePath)), content ?? null])),
     }), "utf8");
     journalWritten = true;
     await rename(rulesDirectory, backup);
     movedRules = true;
     await rename(staging, rulesDirectory);
     installedRules = true;
-    const entryAfter = plan.changes.find((change) => change.path === adapter.entryFile)?.after;
-    if (entryAfter === undefined) await rm(entryPath);
-    else await writeFile(entryPath, entryAfter, "utf8");
+    const primaryChange = plan.changes.find((change) => change.path === adapter.entryFile);
+    if (primaryChange?.after === undefined && primaryChange) await rm(entryPath);
+    else if (primaryChange?.after !== undefined) await writeFile(entryPath, primaryChange.after, "utf8");
+    for (const relativePath of nativePaths) {
+      await rm(resolveInside(resolvedRoot, relativePath));
+      await pruneEmptyEntryDirectories(resolvedRoot, relativePath);
+    }
     await rm(lockPath);
     await rm(configPath);
     completed = true;
   } catch (error) {
     try {
-      for (const [filePath, content] of snapshots) await writeFile(filePath, content, "utf8");
+      for (const [filePath, content] of snapshots) {
+        if (content === undefined) await rm(filePath, { force: true });
+        else {
+          await mkdir(path.dirname(filePath), { recursive: true });
+          await writeFile(filePath, content, "utf8");
+        }
+      }
       if (installedRules) await rm(rulesDirectory, { recursive: true, force: true });
       if (movedRules) await rename(backup, rulesDirectory);
       completed = true;
@@ -843,7 +1008,7 @@ async function recoverInterruptedProjectUnlocked(root: string, adapter: TargetAd
   if (pending.length > 1) throw new Error("发现多个未完成事务；请人工检查，不自动选择恢复对象");
   const transaction = pending[0]!;
   const parsedJournal: unknown = JSON.parse(await readFile(path.join(transaction, "journal.json"), "utf8"));
-  if (!isRecord(parsedJournal) || parsedJournal.schemaVersion !== 1 || typeof parsedJournal.hadRules !== "boolean" || !isRecord(parsedJournal.snapshots)) {
+  if (!isRecord(parsedJournal) || ![1, 2].includes(Number(parsedJournal.schemaVersion)) || typeof parsedJournal.hadRules !== "boolean" || !isRecord(parsedJournal.snapshots)) {
     throw new Error("恢复记录格式不合法");
   }
   const journal = parsedJournal as {
@@ -855,11 +1020,12 @@ async function recoverInterruptedProjectUnlocked(root: string, adapter: TargetAd
     Object.values(journal.snapshots).some((value) => value !== null && typeof value !== "string")) {
     throw new Error("恢复记录缺少控制文件快照或内容类型不合法");
   }
-  for (const basename of Object.keys(journal.snapshots)) {
-    if (![adapter.entryFile, ".agent-rules.lock.json", "agent-rules.yaml"].includes(basename)) {
-      throw new Error(`恢复记录包含未知控制文件：${basename}`);
+  const allowedSnapshots = new Set([adapter.entryFile, ".agent-rules.lock.json", "agent-rules.yaml", ...nativeEntryPaths(adapter)]);
+  for (const relativePath of Object.keys(journal.snapshots)) {
+    if (!allowedSnapshots.has(relativePath) || (journal.schemaVersion === 1 && relativePath.includes("/"))) {
+      throw new Error(`恢复记录包含未知控制文件：${relativePath}`);
     }
-    if (await hasSymlinkAncestor(resolvedRoot, basename)) throw new Error(`恢复目标包含符号链接：${basename}`);
+    if (await hasSymlinkAncestor(resolvedRoot, relativePath)) throw new Error(`恢复目标包含符号链接：${relativePath}`);
   }
   const rulesDirectory = path.join(resolvedRoot, ".agent-rules");
   const backup = path.join(transaction, "backup");
@@ -880,9 +1046,9 @@ async function recoverInterruptedProjectUnlocked(root: string, adapter: TargetAd
       throw error;
     }
   }
-  for (const [basename, previous] of Object.entries(journal.snapshots)) {
-    const destination = path.join(resolvedRoot, basename);
-    const saved = path.join(savedControls, basename);
+  for (const [relativePath, previous] of Object.entries(journal.snapshots)) {
+    const destination = resolveInside(resolvedRoot, relativePath);
+    const saved = resolveInside(savedControls, relativePath);
     let savedStat;
     try {
       savedStat = await lstat(saved);
@@ -893,10 +1059,16 @@ async function recoverInterruptedProjectUnlocked(root: string, adapter: TargetAd
     if (!savedStat && await exists(destination)) {
       const temporary = path.join(savedControls, `.copying-${randomUUID()}`);
       await cp(destination, temporary, { force: false, errorOnExist: true });
+      await mkdir(path.dirname(saved), { recursive: true });
       await rename(temporary, saved);
     }
-    if (previous === null) await rm(destination, { force: true });
-    else await writeFile(destination, previous, "utf8");
+    if (previous === null) {
+      await rm(destination, { force: true });
+      if (nativeEntryPaths(adapter).has(relativePath)) await pruneEmptyEntryDirectories(resolvedRoot, relativePath);
+    } else {
+      await mkdir(path.dirname(destination), { recursive: true });
+      await writeFile(destination, previous, "utf8");
+    }
   }
   const recovered = path.join(resolvedRoot, `.agent-rules.recovered-${path.basename(transaction).slice(TRANSACTION_PREFIX.length)}`);
   await rename(transaction, recovered);
@@ -962,7 +1134,6 @@ async function validateProjectInternal(root: string, adapter: TargetAdapter, own
   const requiredFiles = [
     "agent-rules.yaml",
     ".agent-rules.lock.json",
-    adapter.entryFile,
   ];
 
   for (const relativePath of requiredFiles) {
@@ -989,6 +1160,25 @@ async function validateProjectInternal(root: string, adapter: TargetAdapter, own
     } catch (error) {
       return { valid: false, issues: [{ code: "invalid-lock", message: `项目锁文件无效：${error instanceof Error ? error.message : String(error)}` }] };
     }
+    const needsPrimary = wantsPrimaryEntry(config, adapter);
+    const legacyAdditional = (adapter.additionalEntries ?? []).some((entry) => config.targets.includes(entry.target)) &&
+      !lock.managedEntryFiles && !!lock.managedBlockDigest;
+    if (needsPrimary && !lock.managedBlockDigest) {
+      issues.push({ code: "missing-managed-entry", message: `${adapter.entryFile} 缺少受管入口记录` });
+    }
+    if (!needsPrimary && lock.managedBlockDigest && !legacyAdditional) {
+      issues.push({ code: "unexpected-managed-entry", message: `${adapter.entryFile} 不应再包含受管入口` });
+    }
+    for (const additional of adapter.additionalEntries ?? []) {
+      const selected = config.targets.includes(additional.target);
+      const recorded = Object.hasOwn(lock.managedEntryFiles ?? {}, additional.file);
+      if (selected && !recorded && !legacyAdditional) {
+        issues.push({ code: "missing-managed-entry", message: `缺少 ${additional.target} 平台入口记录：${additional.file}` });
+      }
+      if (!selected && recorded) {
+        issues.push({ code: "unexpected-managed-entry", message: `未选择 ${additional.target}，但锁文件仍包含其入口` });
+      }
+    }
     if (await hasSymlinkAncestor(resolvedRoot, config.project.overrides)) {
       issues.push({ code: "symlink-path", message: `项目覆盖规则路径包含符号链接：${config.project.overrides}` });
     } else if (!(await exists(resolveInside(resolvedRoot, config.project.overrides)))) {
@@ -1000,17 +1190,19 @@ async function validateProjectInternal(root: string, adapter: TargetAdapter, own
       issues.push({ code: "target-mismatch", message: "配置与锁文件的目标工具不一致" });
     }
 
-    const entry = await readFile(path.join(resolvedRoot, adapter.entryFile), "utf8");
-    if (!entry.includes(adapter.blockStart) || !entry.includes(adapter.blockEnd)) {
-      issues.push({
-        code: "missing-managed-block",
-        message: `${adapter.entryFile} 中没有完整的 AgentRuleKit 受控区块`,
-      });
-    }
-
-    const block = extractManagedBlock(entry, adapter) ?? "";
-    if (digest(block) !== lock.managedBlockDigest) {
-      issues.push({ code: "managed-block-drift", message: `${adapter.entryFile} 受控区块已发生漂移` });
+    if (lock.managedBlockDigest) {
+      if (await hasSymlinkAncestor(resolvedRoot, adapter.entryFile)) {
+        issues.push({ code: "symlink-path", message: `项目入口路径包含符号链接：${adapter.entryFile}` });
+      } else if (!await exists(path.join(resolvedRoot, adapter.entryFile))) {
+        issues.push({ code: "missing-file", message: `缺少 ${adapter.entryFile}` });
+      } else {
+        const entry = await readFile(path.join(resolvedRoot, adapter.entryFile), "utf8");
+        const block = extractManagedBlock(entry, adapter);
+        if (!block) issues.push({ code: "missing-managed-block", message: `${adapter.entryFile} 中没有完整的 AgentRuleKit 受控区块` });
+        if (digest(block ?? "") !== lock.managedBlockDigest) {
+          issues.push({ code: "managed-block-drift", message: `${adapter.entryFile} 受控区块已发生漂移` });
+        }
+      }
     }
     const configuredSource = config.source.type === "workspace" ? config.source.path ?? "." : config.source.repository ?? "";
     if (lock.sourceType !== config.source.type) issues.push({ code: "source-type-mismatch", message: "配置与锁文件的规则源类型不一致" });
@@ -1027,6 +1219,7 @@ async function validateProjectInternal(root: string, adapter: TargetAdapter, own
     }
     const installedIssues = await inspectLockedManagedFiles(resolvedRoot, lock);
     issues.push(...installedIssues);
+    issues.push(...await inspectLockedEntryFiles(resolvedRoot, lock, adapter));
     if (!installedIssues.length) issues.push(...await inspectInstalledPackClosure(resolvedRoot, config.rulepacks, lock));
     for (const [relativePath, expectedDigest] of Object.entries(lock.managedFiles)) {
       if (!isManagedPath(relativePath)) {

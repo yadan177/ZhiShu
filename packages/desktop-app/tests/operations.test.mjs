@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { cp, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { parse, stringify } from "yaml";
 
 const require = createRequire(import.meta.url);
 const { DesktopOperations } = require("../build/operations.cjs");
@@ -86,23 +87,31 @@ test("五种技术栈均预览开发规则和对应文档规则", async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("Qoder、Cursor、WorkBuddy 可分别安装；多平台只写一份共享规则", async () => {
+test("Qoder、Cursor 共用 AGENTS.md；WorkBuddy 单选只写原生薄入口", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "agentrulekit-desktop-platforms-"));
   try {
     for (const target of ["qoder", "cursor", "workbuddy"]) {
       const project = path.join(root, target);
       await mkdir(project);
+      if (target === "qoder") await mkdir(path.join(project, ".qoder/rules"), { recursive: true });
       const operations = new DesktopOperations(sourceLoader);
       const preview = await operations.previewInstall(project, "go", [target]);
       assert.deepEqual(preview.conflicts, []);
+      if (target === "qoder") assert.match(preview.notes?.join(" ") ?? "", /原生规则优先/);
       assert.deepEqual(preview.targets, [target]);
-      assert.ok(preview.changes.some((change) => change.path === "AGENTS.md"));
+      assert.ok(preview.changes.some((change) => change.path === (target === "workbuddy" ? ".codebuddy/rules/agentrulekit.md" : "AGENTS.md")));
+      if (target === "workbuddy") assert.ok(!preview.changes.some((change) => change.path === "AGENTS.md"));
       const installed = await operations.applyInstall(project);
       assert.equal(installed.valid, true);
       assert.deepEqual(installed.targets, [target]);
       const lock = JSON.parse(await readFile(path.join(project, ".agent-rules.lock.json"), "utf8"));
       assert.deepEqual(Object.keys(lock.targets), [target]);
-      assert.equal((await readFile(path.join(project, "AGENTS.md"), "utf8")).split("<!-- agent-rule:start -->").length - 1, 1);
+      if (target === "workbuddy") {
+        await assert.rejects(readFile(path.join(project, "AGENTS.md"), "utf8"), { code: "ENOENT" });
+        assert.match(await readFile(path.join(project, ".codebuddy/rules/agentrulekit.md"), "utf8"), /\.agent-rules\/project-docs\/go\//);
+      } else {
+        assert.equal((await readFile(path.join(project, "AGENTS.md"), "utf8")).split("<!-- agent-rule:start -->").length - 1, 1);
+      }
       assert.deepEqual((await operations.previewUninstall(project)).conflicts, []);
       assert.equal((await operations.applyUninstall(project)).installed, false);
     }
@@ -113,8 +122,83 @@ test("Qoder、Cursor、WorkBuddy 可分别安装；多平台只写一份共享�
     await operations.previewInstall(combo, "java", targets);
     assert.deepEqual((await operations.applyInstall(combo)).targets, targets);
     assert.equal((await readFile(path.join(combo, "AGENTS.md"), "utf8")).split("<!-- agent-rule:start -->").length - 1, 1);
+    assert.match(await readFile(path.join(combo, ".codebuddy/rules/agentrulekit.md"), "utf8"), /\.agent-rules\/project-docs\/java\//);
     assert.deepEqual((await operations.previewUninstall(combo)).targets, targets);
     await assert.rejects(operations.previewInstall(path.join(root, "qoder"), "go", ["unknown"]), /请选择至少一个受支持的平台/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("旧 WorkBuddy 项目同版本迁移为薄入口，并保留用户 AGENTS.md", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "agentrulekit-desktop-legacy-workbuddy-"));
+  const release = { version: "0.1.5", digest: `sha256:${"a".repeat(64)}`, assetUrl: "https://example.test/current" };
+  try {
+    await writeFile(path.join(root, "AGENTS.md"), "# 用户项目规则\n");
+    const operations = new DesktopOperations(sourceLoader, async () => release);
+    await operations.previewInstall(root, "go", ["codex"]);
+    await operations.applyInstall(root);
+    const originalEntry = await readFile(path.join(root, "AGENTS.md"), "utf8");
+    const configPath = path.join(root, "agent-rules.yaml");
+    const config = parse(await readFile(configPath, "utf8"));
+    config.targets = ["workbuddy"];
+    await writeFile(configPath, stringify(config));
+    const lockPath = path.join(root, ".agent-rules.lock.json");
+    const lock = JSON.parse(await readFile(lockPath, "utf8"));
+    lock.targets = { workbuddy: "0.1.5" };
+    await writeFile(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+    assert.equal((await operations.inspect(root)).valid, true);
+    const check = await operations.checkUpdate(root);
+    assert.equal(check.available, true);
+    assert.equal(check.entryChanged, true);
+    const preview = await operations.previewUpdate(root);
+    assert.ok(preview.changes.some((change) => change.path === "AGENTS.md" && change.action === "modify"));
+    assert.ok(preview.changes.some((change) => change.path === ".codebuddy/rules/agentrulekit.md" && change.action === "add"));
+    assert.equal(await readFile(path.join(root, "AGENTS.md"), "utf8"), originalEntry);
+    assert.equal((await operations.applyUpdate(root)).valid, true);
+    assert.equal(await readFile(path.join(root, "AGENTS.md"), "utf8"), "# 用户项目规则\n");
+    assert.match(await readFile(path.join(root, ".codebuddy/rules/agentrulekit.md"), "utf8"), /\.agent-rules\/overrides\.md/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("WorkBuddy 保留现有 CODEBUDDY 与未知规则；入口冲突、漂移和过期预览均被拒绝", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "agentrulekit-desktop-native-guard-"));
+  try {
+    const operations = new DesktopOperations(sourceLoader);
+    await mkdir(path.join(root, ".codebuddy/rules"), { recursive: true });
+    await writeFile(path.join(root, "CODEBUDDY.md"), "用户入口\n");
+    await writeFile(path.join(root, ".codebuddy/rules/custom.md"), "用户原生规则\n");
+    const native = path.join(root, ".codebuddy/rules/agentrulekit.md");
+    await writeFile(native, "未知同名文件\n");
+    assert.ok((await operations.previewInstall(root, "go", ["workbuddy"])).conflicts.some((item) => item.code === "unknown-entry-collision"));
+    await rm(native);
+    const preview = await operations.previewInstall(root, "go", ["workbuddy"]);
+    assert.deepEqual(preview.conflicts, []);
+    await writeFile(native, "预览后创建\n");
+    await assert.rejects(operations.applyInstall(root), /unknown-entry-collision|未经审查/);
+    await rm(native);
+    await operations.previewInstall(root, "go", ["workbuddy"]);
+    await operations.applyInstall(root);
+    const original = await readFile(native, "utf8");
+    await writeFile(native, `${original}用户改动\n`);
+    assert.ok((await operations.previewUninstall(root)).conflicts.some((item) => item.code === "managed-entry-drift"));
+    await assert.rejects(operations.applyUninstall(root), /卸载预览已失效/);
+    await writeFile(native, original);
+    const uninstall = await operations.previewUninstall(root);
+    assert.ok(uninstall.retainedPaths.includes(".codebuddy/rules/custom.md"));
+    await operations.applyUninstall(root);
+    assert.equal(await readFile(path.join(root, "CODEBUDDY.md"), "utf8"), "用户入口\n");
+    assert.equal(await readFile(path.join(root, ".codebuddy/rules/custom.md"), "utf8"), "用户原生规则\n");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("WorkBuddy 入口路径含符号链接时拒绝安装", { skip: process.platform === "win32" }, async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "agentrulekit-desktop-native-link-"));
+  try {
+    await mkdir(path.join(root, "elsewhere"));
+    await symlink(path.join(root, "elsewhere"), path.join(root, ".codebuddy"));
+    const operations = new DesktopOperations(sourceLoader);
+    assert.ok((await operations.previewInstall(root, "go", ["workbuddy"])).conflicts.some((item) => item.code === "symlink-path"));
+    await assert.rejects(operations.applyInstall(root), /安装预览已失效/);
+    assert.deepEqual(await readdir(path.join(root, "elsewhere")), []);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -134,14 +218,17 @@ test("已安装项目可预览并调整平台，规则源无新版本也能应�
     assert.ok(preview.changes.some((change) => change.path === "agent-rules.yaml" && change.action === "modify"));
     assert.ok(preview.changes.some((change) => change.path === ".agent-rules.lock.json" && change.action === "modify"));
     assert.ok(!preview.changes.some((change) => change.path.startsWith(".agent-rules/") && change.path !== ".agent-rules.lock.json"));
+    assert.ok(preview.changes.some((change) => change.path === ".codebuddy/rules/agentrulekit.md" && change.action === "add"));
     assert.deepEqual((await operations.applyUpdate(root)).targets, ["codex", "qoder", "cursor", "workbuddy"]);
     assert.equal(await readFile(path.join(root, ".agent-rules", "common", "entry.md"), "utf8"), originalRules);
     assert.equal((await readFile(path.join(root, "AGENTS.md"), "utf8")).split("<!-- agent-rule:start -->").length - 1, 1);
+    assert.match(await readFile(path.join(root, ".codebuddy/rules/agentrulekit.md"), "utf8"), /\.agent-rules\/go\//);
     await operations.checkUpdate(root, ["qoder"]);
     await operations.previewUpdate(root);
     const qoderOnly = await operations.applyUpdate(root);
     assert.deepEqual(qoderOnly.targets, ["qoder"]);
     assert.equal(qoderOnly.valid, true);
+    await assert.rejects(readFile(path.join(root, ".codebuddy/rules/agentrulekit.md"), "utf8"), { code: "ENOENT" });
     await operations.previewUninstall(root);
     assert.equal((await operations.applyUninstall(root)).installed, false);
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -184,7 +271,7 @@ test("桌面更新：只检查版本、预览不写入、确认后更新并保�
     await operations.previewInstall(root, "unity", targets);
     await operations.applyInstall(root);
     const oldLock = await readFile(path.join(root, ".agent-rules.lock.json"), "utf8");
-    assert.deepEqual(await operations.checkUpdate(root), { root: await realpath(root), currentVersion: "0.1.5", latestVersion: "0.1.6", available: true, targetsChanged: false });
+    assert.deepEqual(await operations.checkUpdate(root), { root: await realpath(root), currentVersion: "0.1.5", latestVersion: "0.1.6", available: true, targetsChanged: false, entryChanged: false });
     assert.equal(await readFile(path.join(root, ".agent-rules.lock.json"), "utf8"), oldLock);
     const preview = await operations.previewUpdate(root);
     assert.equal(preview.kind, "update");

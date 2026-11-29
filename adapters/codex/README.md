@@ -2,7 +2,7 @@
 
 Codex 适配器是 AgentRuleKit 第一个实现的目标。它管理目标工程 `AGENTS.md` 中带边界标记的受控区块，并通过 `plugins/agent-rule-kit` 打包可复用工作流。
 
-`src/index.ts` 提供共享 `AGENTS.md` 的 `TargetAdapter` 实现：入口文件、区块边界、入口渲染及兼容平台列表。Codex、Qoder、Cursor、WorkBuddy 使用同一入口；核心层不保存任何平台专用规则正文。
+`src/index.ts` 提供当前的组合 `TargetAdapter`：Codex、Qoder、Cursor 共用 `AGENTS.md` 受控区块；选择 WorkBuddy 时再生成 `.codebuddy/rules/agentrulekit.md` 薄入口。两者指向同一份 `.agent-rules/`，核心层不保存平台专用规则正文。
 
 适配器必须保留 AgentRuleKit 受控区块之外的全部内容。插件安装与项目规则安装属于两个独立生命周期。
 

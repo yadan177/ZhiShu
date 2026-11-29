@@ -2,13 +2,14 @@ import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { stringify } from "yaml";
 
-import { AGENTS_MD_TARGETS, codexAdapter } from "../../../adapters/codex/src/index.ts";
+import { SUPPORTED_PLATFORM_TARGETS, codexAdapter } from "../../../adapters/codex/src/index.ts";
 import {
   applyUninstall,
   applyProject,
   assertReleaseAssetUnchanged,
   assertReleaseNotOlder,
   downloadRulepacks,
+  entryLayoutNeedsUpdate,
   findLatestRelease,
   initializeGithubProject,
   loadProjectConfig,
@@ -29,7 +30,7 @@ export const STACK_PACKS = {
   python: ["common", "python", "project-docs/python"],
 } as const;
 export type StackChoice = keyof typeof STACK_PACKS;
-export type PlatformChoice = (typeof AGENTS_MD_TARGETS)[number];
+export type PlatformChoice = (typeof SUPPORTED_PLATFORM_TARGETS)[number];
 
 type LoadedSource = { snapshot: SourceSnapshot; cleanup: () => Promise<void> };
 type SourceLoader = (release?: ReleaseInfo) => Promise<LoadedSource>;
@@ -68,8 +69,8 @@ async function checkedRoot(root: string): Promise<string> {
 
 function checkedTargets(targets: PlatformChoice[]): PlatformChoice[] {
   if (!Array.isArray(targets) || targets.length === 0 || new Set(targets).size !== targets.length ||
-    targets.some((target) => !AGENTS_MD_TARGETS.includes(target))) throw new Error("请选择至少一个受支持的平台");
-  return AGENTS_MD_TARGETS.filter((target) => targets.includes(target));
+    targets.some((target) => !SUPPORTED_PLATFORM_TARGETS.includes(target))) throw new Error("请选择至少一个受支持的平台");
+  return SUPPORTED_PLATFORM_TARGETS.filter((target) => targets.includes(target));
 }
 
 function configFor(stack: StackChoice, targets: PlatformChoice[]): ProjectConfig {
@@ -100,6 +101,7 @@ export interface UpdateCheck {
   latestVersion: string;
   available: boolean;
   targetsChanged: boolean;
+  entryChanged: boolean;
 }
 
 export interface Preview {
@@ -107,9 +109,15 @@ export interface Preview {
   root: string;
   changes: ProjectChange[];
   retainedPaths: string[];
+  notes?: string[];
   conflicts: ValidationIssue[];
   version?: string;
   targets: string[];
+}
+
+async function platformNotes(root: string, targets: readonly string[]): Promise<string[]> {
+  if (!targets.includes("qoder") || !await isPresent(path.join(root, ".qoder/rules"))) return [];
+  return ["项目已有 .qoder/rules/；Qoder 原生规则与 AGENTS.md 冲突时原生规则优先。现有规则不会被修改。"];
 }
 
 type Pending =
@@ -181,7 +189,7 @@ export class DesktopOperations {
         } else {
           this.pending = { kind: "install", root: resolved, stack, targets: config.targets as PlatformChoice[], plan, source };
         }
-        return { kind: "install", root: resolved, changes, retainedPaths: [], conflicts: plan.conflicts, version: source.snapshot.version, targets: config.targets };
+        return { kind: "install", root: resolved, changes, retainedPaths: [], notes: await platformNotes(resolved, config.targets), conflicts: plan.conflicts, version: source.snapshot.version, targets: config.targets };
       } catch (error) {
         await source.cleanup();
         throw error;
@@ -230,9 +238,10 @@ export class DesktopOperations {
       assertReleaseAssetUnchanged(lock, release);
       assertReleaseNotOlder(lock, release);
       const targetsChanged = requested.join("\0") !== config.targets.join("\0");
-      const available = lock.sourceVersion !== release.version || lock.sourceDigest !== release.digest || targetsChanged;
+      const entryChanged = entryLayoutNeedsUpdate(config, lock, codexAdapter);
+      const available = lock.sourceVersion !== release.version || lock.sourceDigest !== release.digest || targetsChanged || entryChanged;
       if (available) this.checked = { root: resolved, repository: config.source.repository!, release, targets: requested };
-      return { root: resolved, currentVersion, latestVersion: release.version, available, targetsChanged };
+      return { root: resolved, currentVersion, latestVersion: release.version, available, targetsChanged, entryChanged };
     });
   }
 
@@ -266,7 +275,7 @@ export class DesktopOperations {
         } else {
           await source.cleanup();
         }
-        return { kind: "update", root: resolved, changes, retainedPaths, conflicts: plan.conflicts, version: checked.release.version, targets: nextConfig.targets };
+        return { kind: "update", root: resolved, changes, retainedPaths, notes: await platformNotes(resolved, nextConfig.targets), conflicts: plan.conflicts, version: checked.release.version, targets: nextConfig.targets };
       } catch (error) {
         await source.cleanup();
         throw error;

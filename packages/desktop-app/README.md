@@ -2,7 +2,7 @@
 
 最新已发布版是 [1.1.0](https://github.com/yadan177/AgentRuleKit/releases/tag/desktop-v1.1.0)。Mac 和 Windows 均在启动时检查新版，发现后显示提示，并由用户下载、手动安装。桌面版和规则包分别发布，npm CLI 与规则包仍是 `0.1.5`。
 
-桌面版 1.1.0 面向 macOS 和 Windows，提供安装、更新和卸载项目规则。选择项目文件夹后，安装时选 Unity、JS + TS、Java、Go 或 Python，并可多选 Codex、Qoder、Cursor、WorkBuddy。一次安装会包括该技术栈的开发规则及对应文档规则；所选平台共用 `.agent-rules/` 和 `AGENTS.md`，不会复制多套正文。Qoder、Cursor、WorkBuddy 的真实客户端加载仍待验收。
+桌面版 1.1.0 面向 macOS 和 Windows，提供安装、更新和卸载项目规则。选择项目文件夹后，安装时选 Unity、JS + TS、Java、Go 或 Python，并可多选 Codex、Qoder、Cursor、WorkBuddy。一次安装会包括该技术栈的开发规则及对应文档规则；规则正文在 `.agent-rules/` 只保存一份。已发布的 1.1.0 为四个平台共用 `AGENTS.md`；当前源码已改为 Codex、Qoder、Cursor 共用 `AGENTS.md`，WorkBuddy 另用 `.codebuddy/rules/agentrulekit.md`。Qoder、Cursor、WorkBuddy 已在 macOS 隔离 Go 项目完成基础读取验收，Cursor 和 WorkBuddy 原生文件共存也已只读验收；Qoder 原生规则共存与 Windows 客户端仍待验收。
 
 [下载桌面版 1.1.0](https://github.com/yadan177/AgentRuleKit/releases/tag/desktop-v1.1.0)：macOS Apple Silicon 使用 DMG，Windows x64 使用 EXE。已发布的 npm CLI `0.1.5` 不支持多平台配置；桌面版创建的多平台项目目前请继续用桌面版管理。
 

@@ -1,6 +1,6 @@
 # AgentRuleKit（AI开发工具箱）
 
-AgentRuleKit 是面向 AI 编程代理的平台无关工程规则与工作流分发系统。Codex 是第一个实现的适配器；桌面版也可为 Qoder、Cursor、WorkBuddy 生成共享的 `AGENTS.md` 项目入口，仍待各客户端实际加载验收。
+AgentRuleKit 是面向 AI 编程代理的平台无关工程规则与工作流分发系统。Codex 是第一个实现的适配器；当前源码也支持 Qoder、Cursor 和 WorkBuddy 的项目入口。
 
 ## 当前状态
 
@@ -8,7 +8,7 @@ CLI 和规则包的最新正式版本为 `0.1.5`；桌面应用的最新正式�
 
 - 基于证据检测技术栈的 TypeScript 核心包。
 - 支持 `detect`、`init`、`validate`、`check`、`diff`、`update` 和 `uninstall` 的 `agent-rule` CLI。
-- 管理共享 `AGENTS.md` 受控区块的 Codex、Qoder、Cursor 和 WorkBuddy 项目入口（后面三项仍待真实客户端验收）。
+- Codex、Qoder、Cursor 共用 `AGENTS.md` 受控区块；WorkBuddy 使用 `.codebuddy/rules/agentrulekit.md` 薄入口。三家客户端已在 macOS 隔离 Go 项目完成基础读取验收；Cursor 与 `.cursor/rules/`、WorkBuddy 与 `CODEBUDDY.md` 及其他原生规则文件的共存也已只读验收。Qoder 原生规则共存与 Windows 客户端仍需验证。
 - 包含四个初始 Skills 的 Codex 插件。
 - 规则包、项目配置、锁文件和适配器 Schema。
 - 已迁移的 14 个规则包，共 116 份开发与技术文档规则。
@@ -18,7 +18,7 @@ CLI 和规则包的最新正式版本为 `0.1.5`；桌面应用的最新正式�
 - 独立 npm CLI 构建、仓库插件市场入口和跨平台 CI 配置。
 - macOS Apple Silicon 与 Windows x64 桌面安装包，可选择项目、技术栈和目标平台，预览后安装、更新或卸载规则；Windows 安装包已由 CI 构建，真实桌面交互仍待验收。
 
-GitHub 仓库已公开；[桌面版 `1.1.0`](https://github.com/yadan177/AgentRuleKit/releases/tag/desktop-v1.1.0)、[`v0.1.5` 规则包 Release](https://github.com/yadan177/AgentRuleKit/releases/tag/v0.1.5) 和 [npm CLI `agentrulekit@0.1.5`](https://www.npmjs.com/package/agentrulekit) 已分别发布。Go、TypeScript、Unity 临时工程已从正式 npm 包通过公开规则包的同版本验收。已发布的 CLI 不支持多平台配置；Qoder、Cursor、WorkBuddy 的实际客户端加载，以及 Codex 桌面端插件交互与 Hook 调度仍待验收。
+GitHub 仓库已公开；[桌面版 `1.1.0`](https://github.com/yadan177/AgentRuleKit/releases/tag/desktop-v1.1.0)、[`v0.1.5` 规则包 Release](https://github.com/yadan177/AgentRuleKit/releases/tag/v0.1.5) 和 [npm CLI `agentrulekit@0.1.5`](https://www.npmjs.com/package/agentrulekit) 已分别发布。Go、TypeScript、Unity 临时工程已从正式 npm 包通过公开规则包的同版本验收。已发布的 CLI 不支持多平台配置；当前源码的 Qoder、Cursor、WorkBuddy 基础读取已在 macOS 隔离项目验收，Cursor 和 WorkBuddy 的原生文件共存已做只读验收。Qoder 原生规则共存、Windows 客户端，以及 Codex 桌面端插件交互与 Hook 调度仍待验收。
 
 ## 业务项目如何使用
 
@@ -33,7 +33,7 @@ agent-rule validate /absolute/path/to/project
 
 `init` 只在没有 `agent-rules.yaml` 的项目执行。它检测技术栈，从官方 GitHub Release 下载并校验规则包；已有 `AGENTS.md` 的非受管内容会保留。完整步骤见 [安装与更新](docs/installation.md)。
 
-桌面版 `1.1.0` 可多选 Codex、Qoder、Cursor、WorkBuddy。四个平台共用项目中的一套规则和一个 `AGENTS.md` 入口，选择记录在配置与锁文件中。仓库源码中的 CLI 可用 `--targets codex,qoder,cursor,workbuddy` 指定；此能力尚未发布到 npm，正式 CLI `0.1.5` 不能管理桌面版创建的多平台配置。
+已发布桌面版 `1.1.0` 可多选 Codex、Qoder、Cursor、WorkBuddy，四个平台共用项目中的一套规则；当时均使用 `AGENTS.md`。当前源码已改为按平台生成入口：Codex、Qoder、Cursor 共用一个 `AGENTS.md` 受控区块；选择 WorkBuddy 时生成 `.codebuddy/rules/agentrulekit.md`，仅选 WorkBuddy 不新建 `AGENTS.md`。旧 WorkBuddy 项目可通过预览更新迁移。仓库源码中的 CLI 可用 `--targets codex,qoder,cursor,workbuddy` 指定；这些新行为尚未发布到 npm 或桌面安装包，正式 CLI `0.1.5` 不能管理桌面版创建的多平台配置。
 
 更新分成三步：`check` 发现新版本，`diff` 让人审查，`update --apply` 才修改项目文件。自动检查仅提醒，不会自动应用。项目本地覆盖规则和未知文件受保护。
 

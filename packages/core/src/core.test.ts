@@ -20,6 +20,18 @@ import {
   validateProject,
 } from "./index.js";
 import { testAdapter } from "./test-adapter.js";
+import type { TargetAdapter } from "./adapter.js";
+
+const nativeTestAdapter: TargetAdapter = {
+  ...testAdapter,
+  compatibleTargets: ["test", "workbuddy"],
+  entryTargets: ["test"],
+  additionalEntries: [{
+    target: "workbuddy",
+    file: ".codebuddy/rules/agentrulekit.md",
+    render: (config, entries) => `# AgentRuleKit\n${config.project.overrides}\n${Object.keys(entries).join(",")}\n`,
+  }],
+};
 
 async function withTempProject(run: (root: string) => Promise<void>): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "agent-rule-kit-"));
@@ -65,6 +77,51 @@ test("detectProject reports TypeScript evidence", async () => {
       result.stacks.map((stack) => stack.id),
       ["javascript", "typescript"],
     );
+  });
+});
+
+test("原生入口使用独立锁记录，恢复中断事务并拒绝伪造入口路径", async () => {
+  await withTempProject(async (root) => {
+    const source = path.join(root, "source");
+    const target = path.join(root, "target");
+    await mkdir(target);
+    await writePack(source, "common", "entry.md");
+    await initializeProject(target, nativeTestAdapter, source, ["workbuddy"]);
+    const nativeRelative = ".codebuddy/rules/agentrulekit.md";
+    const nativePath = path.join(target, nativeRelative);
+    const nativeContent = await readFile(nativePath, "utf8");
+    const lockPath = path.join(target, ".agent-rules.lock.json");
+    const lockContent = await readFile(lockPath, "utf8");
+    const configContent = await readFile(path.join(target, "agent-rules.yaml"), "utf8");
+    const lock = JSON.parse(lockContent);
+    assert.equal(lock.managedBlockDigest, undefined);
+    assert.ok(lock.managedEntryFiles[nativeRelative]);
+    assert.deepEqual(await validateProject(target, nativeTestAdapter), { valid: true, issues: [] });
+
+    const transaction = path.join(target, ".agent-rules.transaction-native-test");
+    await mkdir(transaction);
+    await writeFile(path.join(transaction, "journal.json"), JSON.stringify({
+      schemaVersion: 2,
+      hadRules: true,
+      snapshots: {
+        "PROJECT_RULES.md": null,
+        ".agent-rules.lock.json": lockContent,
+        "agent-rules.yaml": configContent,
+        [nativeRelative]: nativeContent,
+      },
+    }));
+    await rename(path.join(target, ".agent-rules"), path.join(transaction, "backup"));
+    await writeFile(nativePath, "损坏的入口\n");
+    await writeFile(lockPath, "损坏的锁文件\n");
+    assert.ok(await recoverInterruptedProject(target, nativeTestAdapter));
+    assert.equal(await readFile(nativePath, "utf8"), nativeContent);
+    assert.deepEqual(await validateProject(target, nativeTestAdapter), { valid: true, issues: [] });
+
+    lock.managedEntryFiles = { "../../important.md": lock.managedEntryFiles[nativeRelative] };
+    await writeFile(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+    assert.ok((await validateProject(target, nativeTestAdapter)).issues.some((issue) => issue.code === "unsafe-lock-path"));
+    assert.ok((await planUninstall(target, nativeTestAdapter)).conflicts.some((issue) => issue.code === "unsafe-lock-path"));
+    await assert.rejects(applyUninstall(target, nativeTestAdapter), /unsafe-lock-path/);
   });
 });
 

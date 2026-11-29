@@ -54,8 +54,9 @@ export interface ProjectLock {
   rulepacks: Record<string, string>;
   targets: Record<string, string>;
   managedFiles: Record<string, string>;
-  managedBlockDigest: string;
+  managedBlockDigest?: string;
   entryOrigin?: "existing" | "generated";
+  managedEntryFiles?: Record<string, string>;
 }
 
 export interface ProjectChange {

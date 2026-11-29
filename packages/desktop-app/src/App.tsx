@@ -10,8 +10,8 @@ type Mode = "install" | "update" | "uninstall";
 type Change = { path: string; action: "add" | "modify" | "remove"; before?: string; after?: string };
 type Issue = { code: string; message: string };
 type ProjectStatus = { root: string; installed: boolean; valid: boolean; rulepacks: string[]; targets: PlatformChoice[]; version?: string; issues: Issue[] };
-type UpdateCheck = { root: string; currentVersion: string; latestVersion: string; available: boolean; targetsChanged: boolean };
-type Preview = { kind: Mode; root: string; changes: Change[]; retainedPaths: string[]; conflicts: Issue[]; version?: string; targets: PlatformChoice[] };
+type UpdateCheck = { root: string; currentVersion: string; latestVersion: string; available: boolean; targetsChanged: boolean; entryChanged: boolean };
+type Preview = { kind: Mode; root: string; changes: Change[]; retainedPaths: string[]; notes?: string[]; conflicts: Issue[]; version?: string; targets: PlatformChoice[] };
 type SoftwareUpdateState = { phase: "idle" | "checking" | "current" | "available" | "downloading" | "ready" | "manual" | "error"; currentVersion: string; availableVersion?: string; percent?: number; message?: string };
 type DesktopApi = {
   chooseProject(): Promise<ProjectStatus | undefined>;
@@ -82,6 +82,7 @@ function PreviewDialog({ preview, busy, onClose, onApply }: { preview: Preview; 
   return <Modal title={preview.kind === "install" ? "安装预览" : preview.kind === "update" ? "更新变更" : "卸载预览"} onClose={onClose}>
     <div className="preview-meta"><strong>{preview.root}</strong><span>{platformLabel(preview.targets)} · {preview.kind === "uninstall" ? "项目规则" : `规则版本 ${preview.version}`}</span></div>
     {preview.conflicts.length > 0 && <div className="issue-box"><WarningCircle size={19} /><div>{preview.conflicts.map((issue) => <p key={issue.code + issue.message}>{issue.message}</p>)}</div></div>}
+    {preview.notes?.map((note) => <div className="demo-note" key={note}><Info size={18} />{note}</div>)}
     <div className="preview-section"><h3>文件变更 · {preview.changes.length}</h3><div className="change-list">
       {preview.changes.map((change, index) => <button type="button" key={change.path} className={`change-row${selected === index ? " active" : ""}`} onClick={() => setSelected(index)}>
         <span className={`change-action ${change.action}`}>{actionLabel[change.action]}</span><span>{change.path}</span>
@@ -179,7 +180,7 @@ export function App() {
       if (!status) throw new Error("请先选择项目文件夹");
       const result = await api().checkUpdate(platformIds);
       setUpdateCheck(result);
-      setNotice(result.targetsChanged ? `平台选择有变更，可查看变更。规则版本 ${result.latestVersion}。` : result.available ? `发现规则版本 ${result.latestVersion}，可查看变更。` : `已是最新规则版本 ${result.latestVersion}。`);
+      setNotice(result.targetsChanged ? `平台选择有变更，可查看变更。规则版本 ${result.latestVersion}。` : result.entryChanged ? "平台入口需要更新，可查看变更。" : result.available ? `发现规则版本 ${result.latestVersion}，可查看变更。` : `已是最新规则版本 ${result.latestVersion}。`);
     });
   }
   function apply(): void {
@@ -227,7 +228,7 @@ export function App() {
         {mode === "update" && status?.installed && <div className="platform-edit"><h2>平台（可调整）</h2><div className="choice-grid platform-grid" role="group" aria-label="更新目标平台">
           {platforms.map((item) => <Choice key={item.id} item={item} multi selected={platformIds.includes(item.id)} disabled={busy || !status.valid} onSelect={() => togglePlatform(item.id)} />)}
         </div></div>}
-        {mode === "update" && updateCheck && <p className="update-result">{updateCheck.targetsChanged ? `平台选择有变更 · 规则版本 ${updateCheck.latestVersion}` : updateCheck.available ? `当前 ${updateCheck.currentVersion} → 最新 ${updateCheck.latestVersion}` : `当前 ${updateCheck.currentVersion} · 已是最新版本`}</p>}
+        {mode === "update" && updateCheck && <p className="update-result">{updateCheck.targetsChanged ? `平台选择有变更 · 规则版本 ${updateCheck.latestVersion}` : updateCheck.entryChanged ? "平台入口需要更新" : updateCheck.available ? `当前 ${updateCheck.currentVersion} → 最新 ${updateCheck.latestVersion}` : `当前 ${updateCheck.currentVersion} · 已是最新版本`}</p>}
         {status?.issues.map((issue) => <p className="inline-issue" key={issue.code + issue.message}>{issue.message}</p>)}
       </section>}
       {error && <div className="error" role="alert"><WarningCircle size={20} />{error}</div>}

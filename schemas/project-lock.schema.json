@@ -3,7 +3,8 @@
   "$id": "https://agentrulekit.dev/schemas/project-lock.schema.json",
   "title": "AgentRuleKit project lock",
   "type": "object",
-  "required": ["schemaVersion", "toolkitVersion", "sourceType", "source", "rulepacks", "targets", "managedFiles", "managedBlockDigest"],
+  "required": ["schemaVersion", "toolkitVersion", "sourceType", "source", "rulepacks", "targets", "managedFiles"],
+  "anyOf": [{ "required": ["managedBlockDigest"] }, { "required": ["managedEntryFiles"] }],
   "properties": {
     "$schema": { "type": "string" },
     "schemaVersion": { "const": 1 },
@@ -17,7 +18,8 @@
     "targets": { "type": "object", "minProperties": 1, "maxProperties": 16, "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]*$" }, "additionalProperties": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+([-+][A-Za-z0-9.-]+)?$" } },
     "managedFiles": { "type": "object", "maxProperties": 5000, "additionalProperties": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" } },
     "managedBlockDigest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
-    "entryOrigin": { "enum": ["existing", "generated"] }
+    "entryOrigin": { "enum": ["existing", "generated"] },
+    "managedEntryFiles": { "type": "object", "minProperties": 1, "maxProperties": 8, "additionalProperties": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" } }
   },
   "additionalProperties": false
 }

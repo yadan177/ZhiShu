@@ -4,7 +4,7 @@ import process from "node:process";
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 
-import { AGENTS_MD_TARGETS, codexAdapter } from "@agentrulekit/adapter-codex";
+import { SUPPORTED_PLATFORM_TARGETS, codexAdapter } from "@agentrulekit/adapter-codex";
 import {
   detectProject,
   createDefaultConfig,
@@ -62,8 +62,8 @@ function requestedTargets(): string[] {
   const value = process.argv[index + 1];
   const targets = value?.split(",") ?? [];
   if (!value || value.startsWith("--") || targets.length === 0 ||
-    new Set(targets).size !== targets.length || targets.some((target) => !AGENTS_MD_TARGETS.includes(target as typeof AGENTS_MD_TARGETS[number]))) {
-    throw new Error(`--targets 只能填写不重复的平台：${AGENTS_MD_TARGETS.join(",")}`);
+    new Set(targets).size !== targets.length || targets.some((target) => !SUPPORTED_PLATFORM_TARGETS.includes(target as typeof SUPPORTED_PLATFORM_TARGETS[number]))) {
+    throw new Error(`--targets 只能填写不重复的平台：${SUPPORTED_PLATFORM_TARGETS.join(",")}`);
   }
   return targets;
 }
