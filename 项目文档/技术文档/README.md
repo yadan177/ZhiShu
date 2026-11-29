@@ -11,6 +11,7 @@
 | 了解桌面端插件与技能的用户环境安装机制 | [用户环境资产安装机制](./用户环境资产安装机制.md) → [01 - 技术总览（桌面端主进程与 IPC）](./01-技术总览.md#2-桌面应用packagesdesktop-app) |
 | 维护或选装 UI 设计规则与设计文档 | [UI 设计规则说明](./UI设计规则说明.md) → [生态调研与架构设计（Figma 设计契约）](../产品文档/智枢-生态调研与架构设计.md) |
 | 发布 CLI、规则包或桌面应用新版本 | [版本发布指南](./版本发布指南.md) → [CHANGELOG.md](../../CHANGELOG.md) |
+| 维护阿里云国内手动下载站点 | [版本发布指南：阿里云国内下载站点](./版本发布指南.md#31-阿里云国内下载站点) |
 | 复核规则包内容来源与权利依据 | [内容权利复核表](./内容权利复核表.md) → [规则包内容来源清单](./规则包内容来源清单.md)（自动生成） |
 
 ## 现有文档清单
@@ -34,6 +35,7 @@
 | 核心引擎 `@zhishu/core`（`2.2.0`） | [packages/core/src/index.ts](../../packages/core/src/index.ts)（`detect` / `adapter` / `project` / `release` / `assets` / `user-assets` / `mcp` / `sources` / `evolution` / `improvements`） | [01-技术总览](./01-技术总览.md)、[安装与更新指南](./安装与更新指南.md)、[用户环境资产安装机制](./用户环境资产安装机制.md) | `npm run check`（`node:test` 单测 + `tsc`）已通过 |
 | 命令行 `zhishu`（`2.2.0`） | [packages/cli/src/index.ts](../../packages/cli/src/index.ts)（`esbuild` 打包至 `dist/index.js`，含 `evolve` 进化子命令） | [01-技术总览](./01-技术总览.md)、[安装与更新指南](./安装与更新指南.md) | `npm run check`（含 CLI / 进化 / 远程 / 打包安装 E2E 测试）已通过 |
 | 桌面应用 `zhishu-desktop`（`2.3.1`） | [packages/desktop-app/electron/main.ts](../../packages/desktop-app/electron/main.ts)、[preload.ts](../../packages/desktop-app/electron/preload.ts)、[improvement-operations.ts](../../packages/desktop-app/electron/improvement-operations.ts)、[src/App.tsx](../../packages/desktop-app/src/App.tsx)、[src/EvolutionPage.tsx](../../packages/desktop-app/src/EvolutionPage.tsx) | [01-技术总览](./01-技术总览.md)、[用户环境资产安装机制](./用户环境资产安装机制.md)、[桌面版说明](../../packages/desktop-app/README.md) | `typecheck` 与 `test` 通过；默认跳过项已用真实 Codex CLI 在隔离目录单独通过，桌面交互已验证；Windows 实机待验收 |
+| 国内静态下载站点（首轮仅 Mac 手动下载） | [Nginx 配置](../../packages/desktop-app/deploy/aliyun-downloads/) | [版本发布指南](./版本发布指南.md#31-阿里云国内下载站点) | HTTPS、完整下载与正式摘要一致、Range、并发上限及原网站基线已实测；客户端国内更新尚未接入 |
 | Codex 与共享入口适配器 `@zhishu/adapter-codex` | [adapters/codex/src/index.ts](../../adapters/codex/src/index.ts)、[adapters/codex/user-assets.ts](../../adapters/codex/user-assets.ts)、[adapters/codex/adapter.json](../../adapters/codex/adapter.json) | [01-技术总览](./01-技术总览.md)、[用户环境资产安装机制](./用户环境资产安装机制.md) | `npm run check` 覆盖 `AGENTS.md` 渲染与模拟宿主测试；Codex 桌面端插件交互待验收 |
 | 其他平台适配器（`antigravity` / `traework` / `cursor` / `qoder` / `workbuddy`） | [adapters/antigravity/user-assets.ts](../../adapters/antigravity/user-assets.ts)、[adapters/traework/user-assets.ts](../../adapters/traework/user-assets.ts)、[adapters/traework/product-design.ts](../../adapters/traework/product-design.ts)、各目录 `README.md` | [01-技术总览](./01-技术总览.md)、[用户环境资产安装机制](./用户环境资产安装机制.md) | 自动化覆盖跨工具文件交付与入口生成；TraeWork 仅支持 Skill，MCP 仅交付 Codex / Antigravity；真实客户端任务仍需分别验收 |
 | 权威底层规则库 `rulepacks/` | [rulepacks/README.md](../../rulepacks/README.md)（20 包 / 158 份 Markdown） | [UI设计规则说明](./UI设计规则说明.md)、[内容权利复核表](./内容权利复核表.md)、[规则包内容来源清单](./规则包内容来源清单.md) | `validate-rulepacks.mjs`、`generate-provenance-inventory.mjs --check`、`check-rule-docs.sh` 均已通过 |
