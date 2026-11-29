@@ -28,14 +28,14 @@
 
 ## 模块—源码—文档—验证覆盖矩阵
 
-本次验证环境为 macOS、Node.js `24.14.0`、npm `11.9.0`。自动化检查与类型检查通过不等于宿主加载或真实任务验收；插件宿主集成项未设置 `ZHISHU_CODEX_CLI` 时显式跳过。本次已同步 Figma 并在隔离 Electron 环境执行三项交互验证；真实 PR #40 创建、两轮模型审核、隔离 Codex 插件安装及更新已验证；Windows 实机与其他宿主任务效果尚未验收，详见技术总览第八节。
+当前验证环境为 macOS、Node.js `24.14.0`、npm `11.9.0`，`2.3.2` 全量自动化为 186 项通过。插件宿主项指定真实 `ZHISHU_CODEX_CLI` 时执行，未设置时显式跳过。三项改版阶段的 Figma、PR #40 双会话审核与隔离交互记录，和最新国内更新服务的真实网络验证分别记录于技术总览第八节；不把历史审核、下载校验当作本次重新完成模型审核或用户安装。Windows 实机与其他宿主任务效果仍待验收。
 
 | 模块 / 资产 | 关键入口与实现 | 关联技术文档 | 验证方式与现状 |
 |---|---|---|---|
 | 核心引擎 `@zhishu/core`（`2.2.0`） | [packages/core/src/index.ts](../../packages/core/src/index.ts)（`detect` / `adapter` / `project` / `release` / `assets` / `user-assets` / `mcp` / `sources` / `evolution` / `improvements`） | [01-技术总览](./01-技术总览.md)、[安装与更新指南](./安装与更新指南.md)、[用户环境资产安装机制](./用户环境资产安装机制.md) | `npm run check`（`node:test` 单测 + `tsc`）已通过 |
 | 命令行 `zhishu`（`2.2.0`） | [packages/cli/src/index.ts](../../packages/cli/src/index.ts)（`esbuild` 打包至 `dist/index.js`，含 `evolve` 进化子命令） | [01-技术总览](./01-技术总览.md)、[安装与更新指南](./安装与更新指南.md) | `npm run check`（含 CLI / 进化 / 远程 / 打包安装 E2E 测试）已通过 |
 | 桌面应用 `zhishu-desktop`（`2.3.2`） | [packages/desktop-app/electron/main.ts](../../packages/desktop-app/electron/main.ts)、[preload.ts](../../packages/desktop-app/electron/preload.ts)、[improvement-operations.ts](../../packages/desktop-app/electron/improvement-operations.ts)、[src/App.tsx](../../packages/desktop-app/src/App.tsx)、[src/EvolutionPage.tsx](../../packages/desktop-app/src/EvolutionPage.tsx) | [01-技术总览](./01-技术总览.md)、[用户环境资产安装机制](./用户环境资产安装机制.md)、[桌面版说明](../../packages/desktop-app/README.md) | `typecheck` 与 `test` 通过；默认跳过项已用真实 Codex CLI 在隔离目录单独通过，桌面交互已验证；Windows 实机待验收 |
-| 国内软件更新通道 | [Nginx 配置](../../packages/desktop-app/deploy/aliyun-downloads/) | [版本发布指南](./版本发布指南.md#31-阿里云国内下载站点) | HTTPS、完整下载与正式摘要一致、Range、并发上限及原网站基线已实测；国内清单/下载与同版本回退由客户端和发布工具测试覆盖，发布后另行实测 |
+| 国内软件更新通道 | [Nginx 配置](../../packages/desktop-app/deploy/aliyun-downloads/)、[版本查询](../../packages/desktop-app/electron/desktop-releases.ts)、[校验下载](../../packages/desktop-app/electron/desktop-updater.ts) | [版本发布指南](./版本发布指南.md#31-阿里云国内下载站点) | `2.3.2` 已正式发布；Mac 原生 Electron 网络栈完成国内查询、完整下载与校验，约 65 秒，全程无 GitHub 请求；Windows 包摘要核对通过，实机安装待验收 |
 | Codex 与共享入口适配器 `@zhishu/adapter-codex` | [adapters/codex/src/index.ts](../../adapters/codex/src/index.ts)、[adapters/codex/user-assets.ts](../../adapters/codex/user-assets.ts)、[adapters/codex/adapter.json](../../adapters/codex/adapter.json) | [01-技术总览](./01-技术总览.md)、[用户环境资产安装机制](./用户环境资产安装机制.md) | `npm run check` 覆盖 `AGENTS.md` 渲染与模拟宿主测试；Codex 桌面端插件交互待验收 |
 | 其他平台适配器（`antigravity` / `traework` / `cursor` / `qoder` / `workbuddy`） | [adapters/antigravity/user-assets.ts](../../adapters/antigravity/user-assets.ts)、[adapters/traework/user-assets.ts](../../adapters/traework/user-assets.ts)、[adapters/traework/product-design.ts](../../adapters/traework/product-design.ts)、各目录 `README.md` | [01-技术总览](./01-技术总览.md)、[用户环境资产安装机制](./用户环境资产安装机制.md) | 自动化覆盖跨工具文件交付与入口生成；TraeWork 仅支持 Skill，MCP 仅交付 Codex / Antigravity；真实客户端任务仍需分别验收 |
 | 权威底层规则库 `rulepacks/` | [rulepacks/README.md](../../rulepacks/README.md)（20 包 / 158 份 Markdown） | [UI设计规则说明](./UI设计规则说明.md)、[内容权利复核表](./内容权利复核表.md)、[规则包内容来源清单](./规则包内容来源清单.md) | `validate-rulepacks.mjs`、`generate-provenance-inventory.mjs --check`、`check-rule-docs.sh` 均已通过 |

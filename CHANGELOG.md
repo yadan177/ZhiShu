@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Maintenance
+- 修正文档中旧版本基线、自动化数量与国内更新验收状态，分别记录当前正式发布、历史设计/模型回归及未验证范围；补充并行工作树与分支清理说明。
+- 清理已合并历史分支、废弃工作树及旧打包输出；未合并实验通过 `archive/legacy-rule-library-20260716` 与 `archive/platform-entry-experiment-20261129` 保留，官网草稿单独提交推送，不合入主线。
+
 ## 2.3.2 (Desktop) - 2026-11-29
 
 ### Added
