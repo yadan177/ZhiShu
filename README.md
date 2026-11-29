@@ -50,7 +50,7 @@ zhishu validate /absolute/path/to/project
 
 不再使用时，先运行 `zhishu uninstall /absolute/path/to/project` 查看卸载摘要；如需逐行差异，加 `--details`。审查后运行 `zhishu uninstall /absolute/path/to/project --apply` 卸载项目规则；项目本地文件会保留。
 
-图形界面安装包入口见 [桌面版 `2.3.1` Release](https://github.com/yadan177/ZhiShu/releases/tag/desktop-v2.3.1)，源码和构建方式见 [桌面版说明](packages/desktop-app/README.md)。首次安装使用 DMG / EXE；应用内支持下载、摘要校验与确认安装。默认 macOS 构建执行 ad-hoc 重签，未配置 Developer ID 签名与公证；正式 Windows 签名更新链仅在满足配置条件时启用。
+图形界面安装包入口见 [桌面版 `2.3.1` Release](https://github.com/yadan177/ZhiShu/releases/tag/desktop-v2.3.1)，macOS Apple Silicon 也可使用 [阿里云国内下载](https://zhishu.zhinaospace.cn/releases/desktop-v2.3.1/ZhiShu-Desktop-2.3.1-macOS-arm64.dmg)（摘要校验见 [安装指南](项目文档/技术文档/安装与更新指南.md)；当前仅手动下载，应用内仍走 GitHub）。源码和构建方式见 [桌面版说明](packages/desktop-app/README.md)。首次安装使用 DMG / EXE；应用内支持下载、摘要校验与确认安装。默认 macOS 构建执行 ad-hoc 重签，未配置 Developer ID 签名与公证；正式 Windows 签名更新链仅在满足配置条件时启用。
 
 ## 规则来源
 
