@@ -11,11 +11,11 @@
 
 智枢的“插件与技能”模块允许用户按需要自由选择，安装到 Codex、TraeWork 等目标软件的用户环境；不按项目技术栈分组安装，也不设置项目级绑定或启用开关。每个软件的安装、更新和卸载分别记录；项目页继续管理各项目的规则。产品边界、当前实现与改版验收见 [智枢产品需求文档](项目文档/产品文档/智枢-产品需求文档.md) 与 [生态调研与架构设计](项目文档/产品文档/智枢-生态调研与架构设计.md)。
 
-本次改版已确认使用唯一智枢规则库，不做旧配置迁移；页面收敛、沉淀提示词及贡献回流细则见 [统一规则库方案](项目文档/产品文档/智枢-统一规则库方案.md)。三项对应规则 / 插件 / CLI `2.2.0` 与桌面 `2.3.1`；Core / CLI 的本地来源输入保留用于开发验证。
+本次改版已确认使用唯一智枢规则库，不做旧配置迁移；页面收敛、沉淀提示词及贡献回流细则见 [统一规则库方案](项目文档/产品文档/智枢-统一规则库方案.md)。三项对应规则 / 插件 / CLI `2.2.0` 与桌面 `2.3.2`；Core / CLI 的本地来源输入保留用于开发验证。
 
 ## 当前状态
 
-当前版本基线（2026-11-29）：规则包、Core、CLI 与官方岗位插件为 `2.2.0`（标签 `v2.2.0`）；桌面应用为 `2.3.1`（标签 `desktop-v2.3.1`）。本轮已接入 PRD 第 7 节的多文件改进包、独立 Codex 审核与同 PR 更新。当前代码包含：
+当前版本基线（2026-11-29）：规则包、Core、CLI 与官方岗位插件为 `2.2.0`（标签 `v2.2.0`）；桌面应用为 `2.3.2`（标签 `desktop-v2.3.2`）。本轮已接入 PRD 第 7 节的多文件改进包、独立 Codex 审核与同 PR 更新。当前代码包含：
 
 - 基于证据检测技术栈、多岗位规则包组合与规则自动进化引擎的 TypeScript 核心包（`@zhishu/core`）。
 - 支持 `detect`、`init`（含 `--rulepacks` 与 6 平台 `--targets`）、`validate`、`check`、`diff`、`update`、`recover`、`uninstall` 和 `evolve`（`capture` / `list` / `scan-overrides` / `recheck` / `preview` / `apply --apply` / `reject` / `reopen` / `export`）的 `zhishu` CLI。
@@ -29,7 +29,7 @@
 - 同一 GitHub Release 分发规则与岗位插件，SHA-256 和来源提交校验后供差异预览与确认更新；PR 合并与正式发布分别查询。跨文件一致性由 `npm run check` 覆盖。
 - macOS Apple Silicon 与 Windows x64 桌面安装包，可选择项目、规则包组合与目标平台，预览后安装、更新或卸载规则；Windows 安装包由 GitHub Actions 构建，真实桌面交互仍待持续验收。
 
-当前已发布版本入口：[桌面版 `2.3.1`](https://github.com/yadan177/ZhiShu/releases/tag/desktop-v2.3.1) 与 [`v2.2.0` 规则、插件与 CLI Release](https://github.com/yadan177/ZhiShu/releases/tag/v2.2.0)（历史版本见 [CHANGELOG.md](CHANGELOG.md)）。Qoder、Cursor、WorkBuddy 的实际客户端加载、Windows 实机交互及 TraeWork 客户端识别仍待验收；Codex 适配器尚未实现 Commands / Hooks 交付。
+当前已发布版本入口：[桌面版 `2.3.2`](https://github.com/yadan177/ZhiShu/releases/tag/desktop-v2.3.2) 与 [`v2.2.0` 规则、插件与 CLI Release](https://github.com/yadan177/ZhiShu/releases/tag/v2.2.0)（历史版本见 [CHANGELOG.md](CHANGELOG.md)）。Qoder、Cursor、WorkBuddy 的实际客户端加载、Windows 实机交互及 TraeWork 客户端识别仍待验收；Codex 适配器尚未实现 Commands / Hooks 交付。
 
 ## 业务项目如何使用
 
@@ -44,13 +44,13 @@ zhishu validate /absolute/path/to/project
 
 `init` 只在没有 `agent-rules.yaml` 的项目执行。它检测技术栈，从官方 GitHub Release 下载并校验规则包；已有 `AGENTS.md` 的非受管内容会保留。完整步骤见 [安装与更新指南](项目文档/技术文档/安装与更新指南.md)。
 
-桌面版 `2.3.1` 的当前源码先在「我的项目」添加项目，再到「项目规则」通过自定义下拉框选择项目，支持按岗位自由组合 20 个规则包并多选 OpenAI Codex、Antigravity、TRAE、Qoder、Cursor、WorkBuddy。所有所选平台共用项目中的一套 `.agent-rules/` 规则和一个 `AGENTS.md` 受控入口；在「规则进化」审阅多文件改进包、两轮 AI 报告、自动检查和同一 PR；旧已写入记录只读。CLI 同样支持 `--targets`、`--rulepacks` 与 `evolve` 命令。
+桌面版 `2.3.2` 的当前源码先在「我的项目」添加项目，再到「项目规则」通过自定义下拉框选择项目，支持按岗位自由组合 20 个规则包并多选 OpenAI Codex、Antigravity、TRAE、Qoder、Cursor、WorkBuddy。所有所选平台共用项目中的一套 `.agent-rules/` 规则和一个 `AGENTS.md` 受控入口；在「规则进化」审阅多文件改进包、两轮 AI 报告、自动检查和同一 PR；旧已写入记录只读。CLI 同样支持 `--targets`、`--rulepacks` 与 `evolve` 命令。
 
 更新分成三步：`check` 发现新版本，`diff` 展示变更供人审查，`update --apply` 才修改项目文件。桌面版通过「安装规则 / 查看变更 → 确认应用」完成审查写入；项目本地覆盖规则和未知文件受保护。
 
 不再使用时，先运行 `zhishu uninstall /absolute/path/to/project` 查看卸载摘要；如需逐行差异，加 `--details`。审查后运行 `zhishu uninstall /absolute/path/to/project --apply` 卸载项目规则；项目本地文件会保留。
 
-图形界面安装包入口见 [桌面版 `2.3.1` Release](https://github.com/yadan177/ZhiShu/releases/tag/desktop-v2.3.1)，macOS Apple Silicon 也可使用 [阿里云国内下载](https://zhishu.zhinaospace.cn/releases/desktop-v2.3.1/ZhiShu-Desktop-2.3.1-macOS-arm64.dmg)（摘要校验见 [安装指南](项目文档/技术文档/安装与更新指南.md)；当前仅手动下载，应用内仍走 GitHub）。源码和构建方式见 [桌面版说明](packages/desktop-app/README.md)。首次安装使用 DMG / EXE；应用内支持下载、摘要校验与确认安装。默认 macOS 构建执行 ad-hoc 重签，未配置 Developer ID 签名与公证；正式 Windows 签名更新链仅在满足配置条件时启用。
+图形界面安装包入口见 [桌面版 `2.3.2` Release](https://github.com/yadan177/ZhiShu/releases/tag/desktop-v2.3.2)，macOS Apple Silicon 也可使用 [阿里云国内下载](https://zhishu.zhinaospace.cn/releases/desktop-v2.3.2/ZhiShu-Desktop-2.3.2-macOS-arm64.dmg)（摘要校验见 [安装指南](项目文档/技术文档/安装与更新指南.md)；桌面 `2.3.2` 起应用内优先国内通道，失败回退 GitHub）。源码和构建方式见 [桌面版说明](packages/desktop-app/README.md)。首次安装使用 DMG / EXE；应用内支持下载、摘要校验与确认安装。默认 macOS 构建执行 ad-hoc 重签，未配置 Developer ID 签名与公证；正式 Windows 签名更新链仅在满足配置条件时启用。
 
 ## 规则来源
 

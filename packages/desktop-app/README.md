@@ -1,6 +1,6 @@
 # 智枢桌面版（ZhiShu Desktop）
 
-当前包版本 **`2.3.1`**，本版本已落实单一规则库、AI 工具单选及多文件规则进化。左侧为「我的项目」「插件与技能」「AI 工具」「规则进化」四个模块；项目规则、本地导入记录分别为独立子页。
+当前包版本 **`2.3.2`**，本版本已落实单一规则库、AI 工具单选及多文件规则进化。左侧为「我的项目」「插件与技能」「AI 工具」「规则进化」四个模块；项目规则、本地导入记录分别为独立子页。
 
 ## 核心能力
 
@@ -23,6 +23,6 @@ npm run pack:mac --workspace zhishu-desktop
 npm run pack:win --workspace zhishu-desktop
 ```
 
-本机构建输出 `packages/desktop-app/release/ZhiShu-Desktop-2.3.1-macOS-arm64.dmg` 或 `packages/desktop-app/release/ZhiShu-Desktop-2.3.1-Windows-x64.exe`。开发期可通过 `ZHISHU_DEV_PROFILE=/tmp/zhishu-dev npm run dev --workspace zhishu-desktop` 隔离应用数据与工具用户环境；项目规则仍写入实际选择的项目目录，验证时应选择临时项目。该命令先构建，再启动 Electron。
+本机构建输出 `packages/desktop-app/release/ZhiShu-Desktop-2.3.2-macOS-arm64.dmg` 或 `packages/desktop-app/release/ZhiShu-Desktop-2.3.2-Windows-x64.exe`。开发期可通过 `ZHISHU_DEV_PROFILE=/tmp/zhishu-dev npm run dev --workspace zhishu-desktop` 隔离应用数据与工具用户环境；项目规则仍写入实际选择的项目目录，验证时应选择临时项目。该命令先构建，再启动 Electron。
 
 默认 macOS 构建由 `after-pack-mac-sign.cjs` 执行 ad-hoc 重签，尚未配置 Developer ID 签名与公证；Windows 正式签名更新链由独立配置控制。Windows 实机交互、TraeWork 本地技能识别与 Qoder / Cursor / WorkBuddy 规则客户端加载仍待持续实测验收。本次验证范围与未验证项见 [统一规则库方案](../../项目文档/产品文档/智枢-统一规则库方案.md)。

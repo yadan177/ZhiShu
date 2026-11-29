@@ -2,8 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { access, chmod, constants, lstat, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { DesktopRelease } from "./desktop-releases.ts";
-import { formatGitHubNetworkError } from "./resilient-fetch.ts";
+import { DOMESTIC_DOWNLOAD_ORIGIN, type DesktopRelease } from "./desktop-releases.ts";
+import { formatNetworkError } from "./resilient-fetch.ts";
 
 const TRUSTED_RELEASE_PATH_PREFIX = "/yadan177/ZhiShu/releases/download/";
 const TRUSTED_REDIRECT_HOSTS = new Set([
@@ -19,6 +19,14 @@ const CONNECT_TIMEOUT_MS = 25_000;
 const STREAM_IDLE_TIMEOUT_MS = 45_000;
 const HEX_64 = /^[a-f0-9]{64}$/i;
 
+// 仅传输错误允许切换通道；不掩盖校验、路径及本地写入错误。
+class UpdateTransportError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = options?.cause instanceof Error ? options.cause.name : "UpdateTransportError";
+  }
+}
+
 async function readChunkWithIdleTimeout(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   idleMs: number,
@@ -27,7 +35,8 @@ async function readChunkWithIdleTimeout(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let onAbort: (() => void) | undefined;
   try {
-    return await Promise.race([
+    if (signal?.aborted) throw new Error("已取消软件更新下载");
+    const result = await Promise.race([
       reader.read(),
       new Promise<never>((_resolve, reject) => {
         if (signal?.aborted) {
@@ -43,6 +52,11 @@ async function readChunkWithIdleTimeout(
         }, idleMs);
       }),
     ]);
+    if (signal?.aborted) throw new Error("已取消软件更新下载");
+    return result;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new UpdateTransportError(formatNetworkError(error, "软件更新服务").message, { cause: error });
   } finally {
     if (timer) clearTimeout(timer);
     if (onAbort) signal?.removeEventListener("abort", onAbort);
@@ -88,7 +102,11 @@ export function isTrustedDownloadUrl(rawUrl: string, initialOnly = false): boole
   } catch {
     return false;
   }
-  if (parsed.protocol !== "https:") return false;
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port || parsed.hash) return false;
+  if (parsed.origin === DOMESTIC_DOWNLOAD_ORIGIN) {
+    const matched = /^\/releases\/desktop-v(\d+\.\d+\.\d+)\/(SHA256SUMS\.txt|ZhiShu-Desktop-(\d+\.\d+\.\d+)-(?:macOS-arm64\.dmg|Windows-x64\.exe))$/.exec(parsed.pathname);
+    return !parsed.search && Boolean(matched && (!matched[3] || matched[1] === matched[3]));
+  }
   if (initialOnly) {
     return parsed.hostname === "github.com" && parsed.pathname.startsWith(TRUSTED_RELEASE_PATH_PREFIX);
   }
@@ -105,7 +123,7 @@ async function fetchTrusted(
   const fetcher = options.fetcher ?? fetch;
   const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS;
   if (!isTrustedDownloadUrl(initialUrl, true)) {
-    throw new Error("软件下载地址不在受信任的 GitHub Release 范围内");
+    throw new Error("软件下载地址不在受信任的正式发布范围内");
   }
   let currentUrl = initialUrl;
   for (let hop = 0; hop <= maxRedirects; hop++) {
@@ -118,6 +136,9 @@ async function fetchTrusted(
         headers: { "User-Agent": "ZhiShu-Desktop" },
         signal: options.signal ? AbortSignal.any([options.signal, connection.signal]) : connection.signal,
       });
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      throw new UpdateTransportError(formatNetworkError(error, "软件更新服务").message, { cause: error });
     } finally {
       // 响应头到达后停止连接计时；正文由空闲超时监管，用户取消仍传递到网络请求。
       clearTimeout(timer);
@@ -135,7 +156,7 @@ async function fetchTrusted(
     }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
-      throw new Error(`下载软件更新失败（HTTP ${response.status}）`);
+      throw new UpdateTransportError(`下载软件更新失败（HTTP ${response.status}）`);
     }
     return response;
   }
@@ -235,9 +256,24 @@ export async function downloadVerifiedInstaller(options: {
   signal?: AbortSignal;
   maxBytes?: number;
 }): Promise<DownloadedInstaller> {
+  try {
+    return await downloadInstallerFromSource(options);
+  } catch (error) {
+    const { release, signal } = options;
+    if (!(error instanceof UpdateTransportError) || signal?.aborted || !release.fallbackDownloadUrl) throw error;
+    // 回退仍绑定同一版本的文件、摘要和大小。
+    const base = `https://github.com/yadan177/ZhiShu/releases/download/desktop-v${release.version}/`;
+    if (release.tag !== `desktop-v${release.version}` || !normalizeSha256(release.assetDigest) ||
+        release.fallbackDownloadUrl !== `${base}${release.installerName}` || release.fallbackChecksumUrl !== `${base}SHA256SUMS.txt`) throw new Error("备用软件下载地址或校验约束无效");
+    return downloadInstallerFromSource({ ...options, release: { ...release, downloadUrl: release.fallbackDownloadUrl, checksumUrl: release.fallbackChecksumUrl } });
+  }
+}
+
+async function downloadInstallerFromSource(options: Parameters<typeof downloadVerifiedInstaller>[0]): Promise<DownloadedInstaller> {
   const { release, cacheDir, fetcher, onProgress, onVerifying, signal } = options;
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_INSTALLER_BYTES;
   validateInstallerFilename(release.installerName);
+  if (release.expectedSize !== undefined && (!Number.isSafeInteger(release.expectedSize) || release.expectedSize <= 0 || release.expectedSize > maxBytes)) throw new Error("安装包预期体积无效或超过安全上限");
   await assertSafeDirectory(cacheDir);
   await mkdir(cacheDir, { recursive: true });
 
@@ -247,7 +283,7 @@ export async function downloadVerifiedInstaller(options: {
   // 复用已校验完整的本地缓存安装包，避免重复下载。
   try {
     const cached = await hashFileSha256(targetPath);
-    if (cached.sha256 === expectedSha256) {
+    if (cached.sha256 === expectedSha256 && (release.expectedSize === undefined || cached.size === release.expectedSize)) {
       onProgress?.(100);
       return { filePath: targetPath, sha256: cached.sha256, size: cached.size, cached: true };
     }
@@ -262,6 +298,7 @@ export async function downloadVerifiedInstaller(options: {
   const headerLength = Number.parseInt(response.headers.get("content-length") ?? "", 10);
   const totalBytes = Number.isFinite(headerLength) && headerLength > 0 ? headerLength : release.expectedSize ?? 0;
   if (totalBytes > maxBytes) {
+    await response.body?.cancel().catch(() => {});
     throw new Error("安装包体积超过安全上限，已中止下载");
   }
 
@@ -351,6 +388,7 @@ export async function downloadVerifiedInstaller(options: {
     out.end();
     await streamFinished;
 
+    if (release.expectedSize !== undefined && receivedBytes !== release.expectedSize) throw new UpdateTransportError("安装包下载不完整或体积与版本清单不一致");
     onVerifying?.();
     const actualSha256 = hash.digest("hex");
     if (actualSha256 !== expectedSha256) {
@@ -380,7 +418,7 @@ export async function downloadVerifiedInstaller(options: {
     await closeWriteStream();
     await rm(partPath, { force: true }).catch(() => {});
     if (signal?.aborted) throw new Error("已取消软件更新下载");
-    throw formatGitHubNetworkError(error);
+    throw error;
   }
 }
 
