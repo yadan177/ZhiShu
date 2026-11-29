@@ -79,10 +79,15 @@ function glyphForMcp(id: string): AssetGlyphKind {
 export function AssetsPage({
   api,
   onBusyChange,
+  onOpenImports,
+  initialAssetKey,
 }: {
   api?: AssetsApi;
+  onOpenImports?: () => void;
+  initialAssetKey?: string;
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const openedInitialKey = useRef<string | undefined>(undefined);
   const [tab, setTab] = useState<AssetTab>("plugins");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
@@ -172,7 +177,9 @@ export function AssetsPage({
     }
   }
 
-  async function refreshAll(currentApi: AssetsApi): Promise<void> {
+  async function refreshAll(currentApi: AssetsApi, force = false): Promise<void> {
+    const pluginCheck = await currentApi.checkPluginUpdates?.(force);
+    if (!mountedRef.current) return;
     if (currentApi.getToolsSnapshot) {
       const [importsRes, catalogRes, snapshotRes] = await Promise.allSettled([
         currentApi.listPluginImports(),
@@ -180,7 +187,7 @@ export function AssetsPage({
         currentApi.getToolsSnapshot(),
       ]);
       if (!mountedRef.current) return;
-      const errors: string[] = [];
+      const errors: string[] = pluginCheck?.error ? [pluginCheck.error] : [];
       if (importsRes.status === "fulfilled") setSources(importsRes.value);
       else errors.push(formatErrorMessage(importsRes.reason));
       if (catalogRes.status === "fulfilled") setMcpCatalog(catalogRes.value);
@@ -203,7 +210,7 @@ export function AssetsPage({
       currentApi.inspectTools(),
     ]);
     if (!mountedRef.current) return;
-    const errors: string[] = [];
+    const errors: string[] = pluginCheck?.error ? [pluginCheck.error] : [];
     if (importsRes.status === "fulfilled") setSources(importsRes.value);
     else errors.push(formatErrorMessage(importsRes.reason));
     if (assetsRes.status === "fulfilled") setInstalledAssets(assetsRes.value);
@@ -237,7 +244,17 @@ export function AssetsPage({
   }, [api]);
 
   const pluginsList = useMemo(
-    () => sources.filter((item) => item.kind === "capability-plugin"),
+    () => {
+      const plugins = sources.filter((item) => item.kind === "capability-plugin");
+      const latestOfficial = new Map<string, PluginSource>();
+      for (const item of plugins) {
+        if (!item.preset) continue;
+        const previous = latestOfficial.get(item.name);
+        if (!previous || compareSemver(item.version, previous.version) > 0) latestOfficial.set(item.name, item);
+      }
+      // 旧官方快照只为已审阅计划和版本选择保留，目录中每个岗位展示最新候选。
+      return plugins.filter((item) => !item.preset || latestOfficial.get(item.name) === item);
+    },
     [sources],
   );
   const skillsList = useMemo(
@@ -626,6 +643,15 @@ export function AssetsPage({
     );
   }
 
+  useEffect(() => {
+    if (!initialAssetKey || openedInitialKey.current === initialAssetKey) return;
+    const item = sources.find((candidate) => candidate.key === initialAssetKey);
+    if (!item) return;
+    openedInitialKey.current = initialAssetKey;
+    setTab(item.kind === "skill" ? "skills" : "plugins");
+    openAssetDrawer(item);
+  }, [initialAssetKey, sources]);
+
   const currentChange = assetPlanQueue?.currentPlan.changes[selectedChangeIndex];
   const drawerMcpInstalled = drawerMcp
     ? installedForMcp(drawerMcp).find((record) => record.toolId === drawerMcpTool)
@@ -638,6 +664,8 @@ export function AssetsPage({
           <h1>{APP_COPY.nav.assets}</h1>
         </div>
         <div className="page-header-actions">
+          <button type="button" className="secondary-button" disabled={busy || !api} onClick={() => { if (api) void run(() => refreshAll(api, true)); }}>检查更新</button>
+          {onOpenImports && <button type="button" className="secondary-button" disabled={busy} onClick={onOpenImports}>导入记录</button>}
           <div className="search-input-wrap">
             <MagnifyingGlass size={15} className="search-input-icon" aria-hidden="true" />
             <input
@@ -650,11 +678,11 @@ export function AssetsPage({
             />
           </div>
           <Dropdown<SourceFilter>
-            label="来源筛选"
+            label="内容筛选"
             value={sourceFilter}
             onChange={setSourceFilter}
             options={[
-              { value: "all", label: "全部来源" },
+              { value: "all", label: "全部内容" },
               { value: "preset", label: "官方预设" },
               { value: "local", label: "本机导入 / 自定义" },
             ]}

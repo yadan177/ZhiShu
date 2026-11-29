@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowClockwise, Cpu, Database, FolderSimple, GitDiff, SquaresFour, X } from "@phosphor-icons/react";
+import { ArrowClockwise, Cpu, FolderSimple, GitDiff, SquaresFour, X } from "@phosphor-icons/react";
+import { ImportsPage } from "./ImportsPage";
 import { AssetsPage } from "./AssetsPage";
 import { ZhiShuMark } from "./BrandIcons";
 import { APP_COPY, RULEPACK_BY_ID } from "./copy";
@@ -7,11 +8,10 @@ import { EvolutionPage } from "./EvolutionPage";
 import { PreviewDialog } from "./PreviewDialog";
 import { ProjectRulesPage } from "./ProjectRulesPage";
 import { ProjectsPage } from "./ProjectsPage";
-import { SourcesPage, ToolsPage } from "./ToolsAndSourcesPages";
+import { ToolsPage } from "./ToolsAndSourcesPages";
 import {
   formatErrorMessage,
   type ActiveView,
-  type AssetSourceRecord,
   type DesktopApi,
   type PlatformChoice,
   type Preview,
@@ -20,17 +20,14 @@ import {
   type RuleMode,
   type SoftwareUpdateState,
   type UpdateCheck,
-  type WorkspaceSourceInfo,
 } from "./types";
 
 export function App() {
   const [view, setView] = useState<ActiveView>("projects");
+  const [initialAssetKey, setInitialAssetKey] = useState<string>();
   const [mode, setMode] = useState<RuleMode>("install");
   const [status, setStatus] = useState<ProjectStatus>();
   const [projects, setProjects] = useState<RegisteredProject[]>([]);
-  const [sources, setSources] = useState<AssetSourceRecord[]>([]);
-  const [sourceKind, setSourceKind] = useState<"github" | "workspace">("github");
-  const [workspaceSource, setWorkspaceSource] = useState<WorkspaceSourceInfo>();
   const [selectedRulepacks, setSelectedRulepacks] = useState<string[]>(["common"]);
   const [selectedTargets, setSelectedTargets] = useState<PlatformChoice[]>(["codex"]);
   const [updateCheck, setUpdateCheck] = useState<UpdateCheck>();
@@ -48,36 +45,10 @@ export function App() {
 
   const inFlightRef = useRef(false);
   const userTouchedProjectsRef = useRef(false);
-  const userTouchedWorkspaceRef = useRef(false);
   const previewRef = useRef<Preview | undefined>(undefined);
   previewRef.current = preview;
 
-  const enterpriseRequiredPacks = useMemo(() => {
-    const required = new Set<string>();
-    for (const src of sources) {
-      if (src.tier !== "enterprise") continue;
-      for (const packId of src.requiredRulepacks) required.add(packId);
-    }
-    return required;
-  }, [sources]);
-
-  // 单一真值源：页面展示、底部计数、检查更新与安装/修复提交均使用同一合并集合。
-  const effectiveSelectedRulepacks = useMemo(() => {
-    const effectiveSourceType = mode === "install" ? sourceKind : status?.sourceType ?? "github";
-    const allowedWorkspace =
-      mode === "install" && effectiveSourceType === "workspace" && workspaceSource
-        ? new Set(workspaceSource.packs.map((pack) => pack.id))
-        : undefined;
-    const extraRequired: string[] = [];
-    for (const packId of enterpriseRequiredPacks) {
-      if (effectiveSourceType === "workspace") {
-        if (!allowedWorkspace || allowedWorkspace.has(packId)) extraRequired.push(packId);
-      } else if (RULEPACK_BY_ID[packId]) {
-        extraRequired.push(packId);
-      }
-    }
-    return [...new Set([...selectedRulepacks, ...extraRequired])];
-  }, [selectedRulepacks, enterpriseRequiredPacks, mode, sourceKind, status?.sourceType, workspaceSource]);
+  const effectiveSelectedRulepacks = selectedRulepacks;
 
   useEffect(() => {
     const desktop = window.zhishu;
@@ -93,9 +64,9 @@ export function App() {
     const unsubEvo = desktop.onEvolutionUpdated?.(() => {
       if (cancelled) return;
       void desktop
-        .listEvolutionProposals()
+        .listImprovements()
         .then((listed) => {
-          if (!cancelled) setEvolutionBadgeCount(listed.counts.badge);
+          if (!cancelled) setEvolutionBadgeCount(listed.filter((item) => !["merged", "closed"].includes(item.status)).length);
         })
         .catch(() => {});
     });
@@ -116,25 +87,9 @@ export function App() {
         if (!cancelled) setError(formatErrorMessage(problem));
       });
     void desktop
-      .listSources()
-      .then((list) => {
-        if (!cancelled) setSources(list);
-      })
-      .catch(() => {
-        // 来源列表读取失败不阻塞基础项目管理。
-      });
-    void desktop
-      .getDefaultWorkspaceSource()
-      .then((detected) => {
-        if (!cancelled && detected && !userTouchedWorkspaceRef.current) setWorkspaceSource(detected);
-      })
-      .catch(() => {
-        // 未检测到默认开发规则仓库时保持官方源默认，用户仍可手动选择本地规则源。
-      });
-    void desktop
-      .listEvolutionProposals()
+      .listImprovements()
       .then((listed) => {
-        if (!cancelled) setEvolutionBadgeCount(listed.counts.badge);
+        if (!cancelled) setEvolutionBadgeCount(listed.filter((item) => !["merged", "closed"].includes(item.status)).length);
       })
       .catch(() => {
         // 收件箱初始化异常不阻塞项目管理主流程，切入规则进化页会完整报错。
@@ -192,17 +147,9 @@ export function App() {
     }
   }
 
-  function filterPacksForSource(packs: readonly string[], nextSource: "github" | "workspace", ws?: WorkspaceSourceInfo): string[] {
-    const merged = [...new Set([...packs, ...enterpriseRequiredPacks])];
-    if (nextSource === "workspace") {
-      const allowed = ws ? new Set(ws.packs.map((pack) => pack.id)) : undefined;
-      const kept = allowed ? merged.filter((id) => allowed.has(id)) : merged;
-      if (kept.length > 0) return kept;
-      if (ws?.packs[0]?.id) return [ws.packs[0].id];
-      return ["common"];
-    }
-    const kept = merged.filter((id) => Boolean(RULEPACK_BY_ID[id]));
-    return kept.length ? kept : ["common"];
+  function availablePacks(packs: readonly string[]): string[] {
+    const selected = packs.filter((id) => Boolean(RULEPACK_BY_ID[id]));
+    return selected.length ? selected : ["common"];
   }
 
   function syncProjectViewState(selected: ProjectStatus): void {
@@ -212,7 +159,7 @@ export function App() {
     setSelectedRulepacks(
       selected.installed && selected.rulepacks.length > 0
         ? selected.rulepacks
-        : filterPacksForSource(selected.recommendedRulepacks, sourceKind, workspaceSource),
+        : availablePacks(selected.recommendedRulepacks),
     );
     setUpdateCheck(undefined);
     setPreview(undefined);
@@ -291,66 +238,7 @@ export function App() {
     });
   }
 
-  function chooseWorkspaceSource(): void {
-    void run(async () => {
-      const selected = await api().chooseWorkspaceSource();
-      if (selected) {
-        userTouchedWorkspaceRef.current = true;
-        setWorkspaceSource(selected);
-        setSourceKind("workspace");
-        setSelectedRulepacks((current) => filterPacksForSource(current, "workspace", selected));
-        setNotice(`已加载本地规则源（${selected.packs.length} 个规则包）`);
-      }
-    });
-  }
-
-  function handleSourcesChange(nextSources: AssetSourceRecord[]): void {
-    setSources((prevSources) => {
-      if (workspaceSource) {
-        const wasTracked = prevSources.some(
-          (src) => src.location === workspaceSource.root || src.localCheckoutPath === workspaceSource.root,
-        );
-        const stillTracked = nextSources.some(
-          (src) => src.location === workspaceSource.root || src.localCheckoutPath === workspaceSource.root,
-        );
-        if (wasTracked && !stillTracked) {
-          setWorkspaceSource(undefined);
-          setSourceKind("github");
-        }
-      }
-      return nextSources;
-    });
-  }
-
-  function handleChangeSourceKind(nextKind: "github" | "workspace"): void {
-    setSourceKind(nextKind);
-    setSelectedRulepacks((current) => filterPacksForSource(current, nextKind, workspaceSource));
-    setError("");
-    setNotice("");
-  }
-
-  function selectRegisteredSource(src: AssetSourceRecord): void {
-    if (src.access === "github-release") {
-      handleChangeSourceKind("github");
-      return;
-    }
-    const targetDir = src.access === "local" ? src.location : src.localCheckoutPath;
-    if (!targetDir) {
-      setError("请先在「来源管理」同步该 Git 来源");
-      return;
-    }
-    void run(async () => {
-      const info = await api().inspectWorkspaceSource(targetDir);
-      userTouchedWorkspaceRef.current = true;
-      setWorkspaceSource(info);
-      setSourceKind("workspace");
-      setSelectedRulepacks((current) => filterPacksForSource(current, "workspace", info));
-      setNotice(`已切换至 ${src.name}（${info.packs.length} 个规则包）`);
-    });
-  }
-
   function toggleRulepack(packId: string): void {
-    if (enterpriseRequiredPacks.has(packId)) return;
     setSelectedRulepacks((current) =>
       current.includes(packId) ? current.filter((item) => item !== packId) : [...current, packId],
     );
@@ -361,7 +249,7 @@ export function App() {
 
   function applyRecommendation(): void {
     if (!status) return;
-    setSelectedRulepacks(filterPacksForSource(status.recommendedRulepacks, sourceKind, workspaceSource));
+    setSelectedRulepacks(availablePacks(status.recommendedRulepacks));
     setError("");
     setNotice("已套用检测推荐规则包");
   }
@@ -397,19 +285,11 @@ export function App() {
       if (!status) throw new Error("请先选择项目文件夹");
       setPreviewError("");
       if (mode === "install") {
-        const source =
-          sourceKind === "workspace"
-            ? workspaceSource
-              ? { type: "workspace" as const, path: workspaceSource.root }
-              : (() => {
-                  throw new Error("请先选择本地规则源目录");
-                })()
-            : { type: "github" as const };
         setPreview(
           await api().previewInstall({
             rulepacks: effectiveSelectedRulepacks,
             targets: selectedTargets,
-            source,
+            source: { type: "github" },
           }),
         );
       } else if (mode === "update") {
@@ -430,10 +310,7 @@ export function App() {
         ? {
             rulepacks: effectiveSelectedRulepacks.length > 0 ? effectiveSelectedRulepacks : ["common"],
             targets: selectedTargets.length > 0 ? selectedTargets : (["codex"] as PlatformChoice[]),
-            source:
-              sourceKind === "workspace" && workspaceSource
-                ? { type: "workspace" as const, path: workspaceSource.root }
-                : { type: "github" as const },
+            source: { type: "github" as const },
           }
         : undefined;
       setPreview(await previewRepair(request));
@@ -577,6 +454,7 @@ export function App() {
     clearPreview();
     setError("");
     setNotice("");
+    if (next !== "assets") setInitialAssetKey(undefined);
     setView(next);
   }
 
@@ -605,7 +483,7 @@ export function App() {
 
           <button
             type="button"
-            className={`sidebar-nav-item${view === "assets" ? " active" : ""}`}
+            className={`sidebar-nav-item${(view === "assets" || view === "imports") ? " active" : ""}`}
             disabled={navLocked}
             onClick={() => navigateTo("assets")}
           >
@@ -623,18 +501,6 @@ export function App() {
             <span className="sidebar-nav-label">{APP_COPY.nav.tools}</span>
           </button>
 
-          <button
-            type="button"
-            className={`sidebar-nav-item${view === "sources" ? " active" : ""}`}
-            disabled={navLocked}
-            onClick={() => navigateTo("sources")}
-          >
-            <Database size={17} aria-hidden="true" />
-            <span className="sidebar-nav-label">{APP_COPY.nav.sources}</span>
-            {sources.some((src) => src.tier === "enterprise") && (
-              <span className="sidebar-nav-count">企业</span>
-            )}
-          </button>
 
           <button
             type="button"
@@ -747,12 +613,8 @@ export function App() {
         {view === "rules" && (
           <ProjectRulesPage
             projects={projects}
-            sources={sources}
-            enterpriseRequiredPacks={enterpriseRequiredPacks}
             status={status}
             mode={mode}
-            sourceKind={sourceKind}
-            workspaceSource={workspaceSource}
             selectedRulepacks={effectiveSelectedRulepacks}
             selectedTargets={selectedTargets}
             updateCheck={updateCheck}
@@ -769,9 +631,6 @@ export function App() {
               setError("");
               setNotice("");
             }}
-            onChangeSourceKind={handleChangeSourceKind}
-            onSelectRegisteredSource={selectRegisteredSource}
-            onChooseWorkspaceSource={chooseWorkspaceSource}
             onToggleRulepack={toggleRulepack}
             onApplyRecommendation={applyRecommendation}
             onToggleTarget={toggleTarget}
@@ -783,7 +642,8 @@ export function App() {
           />
         )}
 
-        {view === "assets" && <AssetsPage api={window.zhishu} onBusyChange={handleSubPageBusyChange} />}
+        {view === "assets" && <AssetsPage api={window.zhishu} initialAssetKey={initialAssetKey} onOpenImports={() => navigateTo("imports")} onBusyChange={handleSubPageBusyChange} />}
+        {view === "imports" && <ImportsPage api={window.zhishu} onBack={() => navigateTo("assets")} onInstall={(key) => { setInitialAssetKey(key); navigateTo("assets"); }} onBusyChange={handleSubPageBusyChange} />}
 
         {view === "tools" && (
           <ToolsPage
@@ -793,28 +653,9 @@ export function App() {
           />
         )}
 
-        {view === "sources" && (
-          <SourcesPage
-            api={window.zhishu}
-            sources={sources}
-            workspaceSource={workspaceSource}
-            onSourcesChange={handleSourcesChange}
-            onWorkspaceSourceChange={(selected) => {
-              userTouchedWorkspaceRef.current = true;
-              setWorkspaceSource(selected);
-              setSourceKind("workspace");
-              setSelectedRulepacks((current) => filterPacksForSource(current, "workspace", selected));
-            }}
-            onOpenAssets={() => navigateTo("assets")}
-            onBusyChange={handleSubPageBusyChange}
-          />
-        )}
-
         {view === "evolution" && (
           <EvolutionPage
             api={window.zhishu}
-            sources={sources}
-            workspaceSource={workspaceSource}
             onBadgeCountChange={setEvolutionBadgeCount}
             onOpenProjects={() => navigateTo("projects")}
             onBusyChange={handleSubPageBusyChange}

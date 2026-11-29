@@ -270,3 +270,39 @@ test("桌面端 EvolutionOperations：人工 Diff 审批原子写入、校验失
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("单库进化：忽略自定义目标，预览不写副本，提交绑定提案版本", async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "zhishu-evo-library-")));
+  try {
+    const { repoDir, ruleFile } = await setupRuleRepo(root);
+    const before = await readFile(ruleFile, "utf8");
+    let submitted = 0;
+    const ops = new EvolutionOperations(path.join(root, "evolution"), {
+      registry: { list: async () => [] }, sourceManager: { list: async () => [] },
+      ruleLibrary: {
+        target: async () => ({ id: "zhishu-library", name: "智枢规则库", root: repoDir }),
+        submit: async () => { submitted++; return { number: 123, url: "https://github.com/yadan177/ZhiShu/pull/123", state: "OPEN", branch: "test" }; },
+      },
+    });
+    const input = path.join(root, "capture.json");
+    await writeFile(input, JSON.stringify({ channel: "session-capture", targetKind: "rule", operation: "add-item",
+      title: "补充经验证的透视对比要求", targetRulepack: "ui-design",
+      targetPath: "rulepacks/ui-design/其他规则/07-XR空间界面规范.md",
+      anchorHeading: "## 2. 视距、视野角与物理可读性参数",
+      afterSnippet: "- MR 透视模式下验证文字对比度。", evidence: [{ sourceLabel: "验收记录", summary: "已核实文字可读性" }],
+    }));
+    const { proposal } = await ops.importProposalFile(input);
+    const arbitrary = { id: "custom", name: "用户仓库", root: path.join(root, "unrelated"), readonly: true };
+    const preview = await ops.preview(proposal.id, arbitrary);
+    assert.equal(preview.targetSource.id, "zhishu-library");
+    assert.equal(preview.targetSource.root, repoDir);
+    assert.deepEqual(preview.conflicts, []);
+    assert.equal(await readFile(ruleFile, "utf8"), before);
+    await assert.rejects(ops.apply(preview.token), /PR/);
+    assert.equal((await ops.submitContribution(preview.token)).number, 123);
+    await ops.recheck(proposal.id, arbitrary, { afterSnippet: "- MR 透视下再次核验对比度与背景。" });
+    await assert.rejects(ops.submitContribution(preview.token), /状态已变化/);
+    assert.equal(submitted, 1);
+    assert.equal(await readFile(ruleFile, "utf8"), before);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

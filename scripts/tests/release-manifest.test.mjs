@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { c } from "tar";
 
-import { downloadRulepacks } from "../../packages/core/dist/release.js";
+import { downloadRulepacks, downloadPlugins } from "../../packages/core/dist/release.js";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 const script = path.join(repository, "scripts", "create-release-manifest.mjs");
@@ -29,6 +29,24 @@ test("Release 来源记录固定仓库版本和完整提交号", async () => {
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("插件独立归档保留来源提交和许可，规则安装器继续拒绝插件归档", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "zhishu-plugin-bundle-"));
+  try {
+    await cp(path.join(repository, "plugins"), path.join(root, "plugins"), { recursive: true });
+    await cp(path.join(repository, "LICENSE"), path.join(root, "LICENSE"));
+    const sourceCommit = "c".repeat(40);
+    await writeFile(path.join(root, "zhishu-release.json"), JSON.stringify({ schemaVersion: 1, version: packageVersion, sourceCommit }));
+    const archive = path.join(root, "plugins.tgz");
+    await c({ gzip: true, file: archive, cwd: root }, ["zhishu-release.json", "LICENSE", "plugins"]);
+    const bytes = await readFile(archive), release = { version: packageVersion, digest: `sha256:${createHash("sha256").update(bytes).digest("hex")}`, assetUrl: "https://example.test/plugins.tgz" };
+    const fetcher = async () => new Response(bytes);
+    const downloaded = await downloadPlugins(release, fetcher);
+    try { assert.equal(downloaded.sourceCommit, sourceCommit); assert.match(await readFile(path.join(downloaded.sourceRoot, "plugins/zhishu-ui-design/plugin.json"), "utf8"), /zhishu-ui-design/); }
+    finally { await downloaded.cleanup(); }
+    await assert.rejects(downloadRulepacks(release, fetcher), /不安全条目/);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test("完整规则源按 Release 布局打包后可校验和读取", async () => {

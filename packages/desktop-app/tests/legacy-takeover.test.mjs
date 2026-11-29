@@ -13,6 +13,7 @@ const { AssetOperations } = require("../build/asset-operations.cjs");
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const builtinPluginsDir = path.join(repoRoot, "plugins");
+const builtinVersion = JSON.parse(await readFile(path.join(repoRoot, "package.json"), "utf8")).version;
 
 const sha256 = (data) => `sha256:${createHash("sha256").update(data).digest("hex")}`;
 
@@ -128,12 +129,12 @@ test("未纳管官方预设插件（无旧版回执）可发现、接管并无�
     assert.equal(adopted.adoptedCount, 1);
     assert.equal(adopted.assets[0].issues.length, 0);
 
-    // 接管后即可正常执行更新预览与应用升级到内置 2.1.0
-    const preview = await operations.preview("update", "zhishu-ui-design@2.1.0", "antigravity", "plugin-zhishu-ui-design");
+    // 接管后即可正常执行更新预览与应用升级到当前内置版本
+    const preview = await operations.preview("update", `zhishu-ui-design@${builtinVersion}`, "antigravity", "plugin-zhishu-ui-design");
     assert.deepEqual(preview.conflicts, []);
     assert.ok(preview.changes.length > 0);
     const updated = await operations.apply(preview.token);
-    assert.equal(updated[0].version, "2.1.0");
+    assert.equal(updated[0].version, builtinVersion);
     assert.deepEqual(updated[0].issues, []);
     assert.deepEqual(await operations.inspectLegacy(), []);
   } finally {
@@ -202,18 +203,18 @@ test("第三方插件、伪造官方目录、幽灵回执与符号链接均不�
   }
 });
 
-test("过期旧回执（v0.1.5）遇磁盘合法官方插件（v2.1.0）自动切换干净接管，且支持冲突覆盖修复、强制卸载与清除记录", async () => {
+test("过期旧回执（v0.1.5）遇磁盘合法官方插件（当前版本）自动切换干净接管，且支持冲突覆盖修复、强制卸载与清除记录", async () => {
   const { root, userHome, legacyDir, library, operations } = await setup();
   try {
     const dest = path.join(userHome, ".gemini/config/plugins/zhishu-fullstack-dev");
-    const snapshot = await library.snapshot("zhishu-fullstack-dev@2.1.0");
+    const snapshot = await library.snapshot(`zhishu-fullstack-dev@${builtinVersion}`);
     for (const [rel, data] of snapshot.files) {
       const targetFile = path.join(dest, rel);
       await mkdir(path.dirname(targetFile), { recursive: true });
       await writeFile(targetFile, data);
     }
 
-    // 写入与磁盘 2.1.0 不一致的过期 0.1.5 旧回执
+    // 写入与当前磁盘版本不一致的过期 0.1.5 旧回执
     await writeFile(
       path.join(legacyDir, "antigravity--plugin-zhishu-fullstack-dev.json"),
       JSON.stringify({
@@ -233,11 +234,11 @@ test("过期旧回执（v0.1.5）遇磁盘合法官方插件（v2.1.0）自动�
     const candidates = await operations.inspectLegacy();
     assert.equal(candidates.length, 1);
     assert.equal(candidates[0].kind, "unmanaged-official");
-    assert.equal(candidates[0].version, "2.1.0");
+    assert.equal(candidates[0].version, builtinVersion);
     assert.deepEqual(candidates[0].issues, []);
 
     const adopted = await operations.adoptLegacy([candidates[0].key]);
-    assert.equal(adopted.assets[0].version, "2.1.0");
+    assert.equal(adopted.assets[0].version, builtinVersion);
     assert.deepEqual(adopted.assets[0].issues, []);
     // 接管后的 sourceDigest 必须与官方目录规范摘要一致
     assert.equal(adopted.assets[0].sourceDigest, snapshot.receipt.sourceDigest);
@@ -246,7 +247,7 @@ test("过期旧回执（v0.1.5）遇磁盘合法官方插件（v2.1.0）自动�
     await writeFile(path.join(dest, "plugin.json"), "{\"tampered\": true}\n");
     const listedDrift = await operations.list();
     assert.ok(listedDrift[0].issues.length > 0);
-    const forceRepair = await operations.preview("update", "zhishu-fullstack-dev@2.1.0", "antigravity", "plugin-zhishu-fullstack-dev", { force: true });
+    const forceRepair = await operations.preview("update", `zhishu-fullstack-dev@${builtinVersion}`, "antigravity", "plugin-zhishu-fullstack-dev", { force: true });
     assert.deepEqual(forceRepair.conflicts, []);
     const repaired = await operations.apply(forceRepair.token);
     assert.deepEqual(repaired[0].issues, []);

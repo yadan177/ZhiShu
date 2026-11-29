@@ -3,7 +3,7 @@ name: ui-xr-spatial-audit
 description: 用于专项审查既有 VR/MR/AR 空间界面的视距、视野角、多窗拓扑与折角布局、Yaw-only 弹出与防穿模、Z 轴景深层级、物理字号可读性、射线/手势/眼动热区、面板锚定方式（禁止头部硬锁）、MR 透视对比度及跨设备（Vision Pro / Meta Quest / PICO）适配风险。当用户评审 XR UI 设计稿、将 2D 界面迁移到头显空间或排查头显界面看不清/点不准/穿模/眩晕问题时使用；不用于从零正向设计空间布局（走 ui-xr-spatial-layout）或纯 2D 后台网页样式检查。
 metadata:
   title: XR 空间界面规范检查
-  version: "2.1.0"
+  version: "2.2.0"
   role: ui-design
   rulepacks:
     - common

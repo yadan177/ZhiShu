@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import process from "node:process";
-import { lstat } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { AGENTS_MD_TARGETS, codexAdapter } from "@zhishu/adapter-codex";
@@ -24,6 +24,7 @@ import {
   listInterruptedTransactions,
   recoverInterruptedProject,
   EvolutionStore,
+  ImprovementStore,
   resolveDefaultEvolutionDir,
   scanOverridesForPromotions,
   validateEvolutionTargetFile,
@@ -38,7 +39,7 @@ import type {
   UninstallPlan,
 } from "@zhishu/core";
 
-const VERSION = "2.1.0";
+const VERSION = "2.2.0";
 const DEFAULT_REPOSITORY = "yadan177/ZhiShu";
 
 function printHelp(): void {
@@ -57,7 +58,7 @@ function printHelp(): void {
   recover     查看中断事务；加 --apply 才会恢复原版本
   generate    update 的兼容命令，同样需要 --apply
   validate    只验证已安装项目文件的完整性
-  evolve      规则自动进化（capture / list / scan-overrides / preview / apply / reject / export）
+  evolve      开发经验改进包（propose / packages；保留旧提案诊断命令）
   version     输出 CLI 版本
   help        显示帮助
 
@@ -67,9 +68,8 @@ function printHelp(): void {
       zhishu uninstall /path/to/project --apply
       zhishu init /path/to/project --targets codex,antigravity,trae,qoder,cursor,workbuddy
       zhishu init /path/to/project --source-workspace /path/to/ZhiShu --rulepacks common,unity,xr-common,product-pm
-      zhishu evolve capture --title "规范标题" --target-kind rule --target-path rulepacks/common/entry.md --anchor "## 工作准则" --op add-item --after "- 新增条目" --evidence "会话纠偏依据"
-      zhishu evolve list --status pending
-      zhishu evolve apply <proposal-id> --source-workspace /path/to/ZhiShu --apply`);
+      zhishu evolve propose --from-json /path/to/improvement.json --submit-pr
+      zhishu evolve packages --json`);
 }
 
 function isAgentsMdTarget(value: string): value is (typeof AGENTS_MD_TARGETS)[number] {
@@ -248,6 +248,11 @@ function collectPositionalArgs(args: readonly string[], valueFlags: ReadonlySet<
 async function runEvolve(args: readonly string[]): Promise<void> {
   const subcommand = args[0] ?? "help";
   const rest = args.slice(1);
+  if (subcommand === "propose" || subcommand === "packages") parseCommandArgs(rest, {
+    commandName: `evolve ${subcommand}`, maxPositionals: 0,
+    booleanFlags: subcommand === "propose" ? ["--json", "--submit-pr"] : ["--json"],
+    valueFlags: subcommand === "propose" ? ["--inbox", "--from-json"] : ["--inbox"],
+  });
   const valueFlags = new Set([
     "--inbox",
     "--from-json",
@@ -269,7 +274,7 @@ async function runEvolve(args: readonly string[]): Promise<void> {
     "--reason",
     "--out",
   ]);
-  const boolFlags = new Set(["--json", "--apply", "--allow-previously-rejected"]);
+  const boolFlags = new Set(["--json", "--apply", "--allow-previously-rejected", "--submit-pr"]);
   const allEvolveFlags = new Set([...valueFlags, ...boolFlags]);
   const readEvolveFlag = (flag: string): string | undefined => readFlagValue(rest, flag, allEvolveFlags);
   const inboxArg = readEvolveFlag("--inbox");
@@ -277,6 +282,19 @@ async function runEvolve(args: readonly string[]): Promise<void> {
   const store = new EvolutionStore(inboxDir);
 
   switch (subcommand) {
+    case "propose": {
+      const file = readEvolveFlag("--from-json");
+      if (!file) throw new Error("propose 需要 --from-json <改进包.json>");
+      const info = await lstat(path.resolve(file));
+      if (!info.isFile() || info.isSymbolicLink() || info.size > 1024 * 1024) throw new Error("改进包必须是不超过 1 MiB 的 JSON 文件");
+      const result = await new ImprovementStore(inboxDir).capture(JSON.parse(await readFile(path.resolve(file), "utf8")), rest.includes("--submit-pr"));
+      console.log(JSON.stringify({ ...result, message: result.item.status === "queued" ? "已进入审核队列；打开智枢客户端后创建初稿 PR、运行独立 AI 审核并更新同一个 PR。" : "已保存；在客户端确认后可启动 AI 审核并提交 PR。" }, null, 2));
+      return;
+    }
+    case "packages": {
+      console.log(JSON.stringify(await new ImprovementStore(inboxDir).list(), null, 2));
+      return;
+    }
     case "capture": {
       const sourceWorkspace = readEvolveFlag("--source-workspace");
       const fromJson = readEvolveFlag("--from-json");
@@ -489,6 +507,9 @@ async function runEvolve(args: readonly string[]): Promise<void> {
     }
     default:
       console.log(`用法：
+  zhishu evolve propose --from-json <改进包.json> [--submit-pr] [--inbox <收件箱>]
+  zhishu evolve packages [--json] [--inbox <收件箱>]
+  以下为旧版原子提案维护命令：
   zhishu evolve capture --title <标题> --target-kind rule|skill --target-path <相对路径> --anchor <章节标题> --op add-item|update-item|deprecate-item --after <内容> --evidence <依据> [--allow-previously-rejected]
   zhishu evolve capture --from-json <提案文件.json>
   zhishu evolve list [--status pending|conflict|stale|processed|all] [--json]

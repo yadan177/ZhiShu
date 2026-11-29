@@ -142,7 +142,7 @@ export function ProjectsPage({
                     <span className={`badge ${badge.tone}`}>{badge.label}</span>
                     {status?.installed && status.sourceType && (
                       <span className={`badge ${status.sourceType === "workspace" ? "badge--enterprise" : "badge--brand"}`}>
-                        {status.sourceType === "workspace" ? APP_COPY.sources.workspace : APP_COPY.sources.github}
+                        智枢规则库
                       </span>
                     )}
                     {status?.installed && status.version && (

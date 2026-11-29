@@ -4,7 +4,14 @@
 const CONFIG = {
   // 留空数组则检查全部页面；也可传入页面名称关键词（如 ["界面设计"]）只审计界面页
   designPageKeywords: ["界面", "UI", "Screen", "Design", "页面"],
-  componentPageKeywords: ["组件", "Component", "Design System", "品牌", "Token"],
+  componentPageKeywords: ["基础", "组件", "Component", "Design System", "品牌", "Token"],
+  // 只填写已核实、仍有效的项目约定；维护者明确采用新标准后移除对应例外。
+  legacyPageNames: [],
+  legacySectionNames: [],
+  legacyArtboardNames: [],
+  pageNameRegex: /^(?:[A-Z])?\d{2}_[^\s_].*$/,
+  sectionNameRegex: /^\d{2}_.+（.+ · .+）$/,
+  artboardNameRegex: /^[A-Za-z][A-Za-z0-9]*-S\d{2,}[a-z]*_.+$/,
   requireSectionsOnDesignPages: true,
   requireBoundVariables: true,
   minArtboardSize: 320,
@@ -31,6 +38,7 @@ for (const page of figma.root.children) {
   await page.loadAsync();
   const isDesignPage = matchesAny(page.name, CONFIG.designPageKeywords);
   const isComponentPage = matchesAny(page.name, CONFIG.componentPageKeywords);
+  if (!CONFIG.pageNameRegex.test(page.name) && !CONFIG.legacyPageNames.includes(page.name)) errors.push({ code: "PAGE_NAME", page: page.name, message: "Page 应使用 NN_中文名；已有约定须在 legacyPageNames 中显式记录" });
 
   const sections = [];
   const orphanFrames = [];
@@ -51,8 +59,10 @@ for (const page of figma.root.children) {
         h: Math.round(top.height),
         childCount: top.children.length,
       });
+      if (!CONFIG.sectionNameRegex.test(top.name) && !CONFIG.legacySectionNames.includes(top.name)) errors.push({ code: "SECTION_NAME", page: page.name, message: `Section「${top.name}」缺少序号、主题或编号范围与状态说明` });
       for (const child of top.children) {
         if (child.type === "FRAME" && child.width >= CONFIG.minArtboardSize) {
+          if (isDesignPage && !CONFIG.artboardNameRegex.test(child.name) && !CONFIG.legacyArtboardNames.includes(child.name)) errors.push({ code: "ARTBOARD_NAME", page: page.name, message: `画板「${child.name}」应使用 模块码-S序号_场景；状态加 a/b 后缀` });
           artboards.push({ node: child, section: top.name });
         }
       }
@@ -196,7 +206,9 @@ for (const page of figma.root.children) {
 
   // 组件页检查主组件文字属性化
   if (isComponentPage) {
-    for (const cs of page.findAll((n) => n.type === "COMPONENT_SET")) {
+    const componentSetIds = page.findAll((n) => n.type === "COMPONENT_SET").map((n) => n.id);
+    for (const id of componentSetIds) {
+      const cs = await figma.getNodeByIdAsync(id);
       const hasText = cs.findOne((n) => n.type === "TEXT") !== null;
       const defs = cs.componentPropertyDefinitions || {};
       const hasTextProp = Object.values(defs).some((d) => d.type === "TEXT");
@@ -257,7 +269,7 @@ return {
   warnings,
   pages: pageReports,
   requiredVisualChecks: [
-    "已通过 get_screenshot 检查目标页面的整页俯瞰总览图（核对 Section 分区、行对齐与图层顺序）",
-    "已通过 get_screenshot 检查每一张新增或大改画板的局部细节图（核对文字截断、状态对齐与视觉层级）",
+    "仍须人工检查整页俯瞰总览图（核对 Section 分区、行对齐与图层顺序）",
+    "仍须人工检查每一张新增或大改画板的局部细节图（核对文字截断、状态对齐与视觉层级）",
   ],
 };

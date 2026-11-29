@@ -55,7 +55,8 @@ jobs:
           node scripts/verify-release-version.mjs "$GITHUB_REF_NAME"
           node scripts/create-release-manifest.mjs "$GITHUB_REF_NAME" "$(git rev-parse HEAD)"
           tar -czf zhishu-rulepacks.tar.gz zhishu-release.json LICENSE rulepacks
+          tar -czf zhishu-plugins.tar.gz zhishu-release.json LICENSE plugins
       - name: 发布规则包 Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" zhishu-rulepacks.tar.gz --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" zhishu-rulepacks.tar.gz zhishu-plugins.tar.gz --verify-tag --generate-notes

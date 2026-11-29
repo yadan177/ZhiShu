@@ -1,3 +1,5 @@
+import type { Improvement } from "../../core/src/improvements";
+export type { Improvement, ImprovementFile, ImprovementReview } from "../../core/src/improvements";
 export type AssetIde = "codex" | "antigravity" | "traework" | "generic";
 export type McpToolId = "antigravity" | "codex";
 
@@ -137,6 +139,7 @@ export interface UserAssetPlan {
 
 export interface AssetsApi {
   listPluginImports(): Promise<PluginSource[]>;
+  checkPluginUpdates?(force?: boolean): Promise<{ version?: string; checkedAt?: string; error?: string }>;
   readPluginSkill?(key: string, skillSlug: string): Promise<{ slug: string; title: string; content: string }>;
   inspectPluginSource(): Promise<PluginSource | undefined>;
   importPluginSource(): Promise<PluginSource>;
@@ -177,7 +180,7 @@ export interface AssetsApi {
 export type PlatformChoice = "codex" | "antigravity" | "trae" | "qoder" | "cursor" | "workbuddy";
 export type RuleMode = "install" | "update" | "uninstall";
 export type PreviewKind = RuleMode | "repair" | "force-uninstall";
-export type ActiveView = "projects" | "rules" | "assets" | "tools" | "sources" | "evolution";
+export type ActiveView = "projects" | "rules" | "assets" | "tools" | "imports" | "evolution";
 
 export type EvolutionChannel = "session-capture" | "overrides-promotion" | "docs-watch";
 export type EvolutionTargetKind = "rule" | "skill";
@@ -203,6 +206,7 @@ export interface EvolutionAppliedReceipt {
 }
 
 export interface EvolutionProposal {
+  contribution?: { url: string; number: number; state: string; branch: string };
   schemaVersion: 1;
   id: string;
   channel: EvolutionChannel;
@@ -533,54 +537,14 @@ export interface SourceTestResult {
 }
 
 export type DesktopApi = AssetsApi & {
-  listSources(): Promise<AssetSourceRecord[]>;
-  chooseSourceDir(): Promise<string | undefined>;
-  addSource(input: AddSourceInput): Promise<AssetSourceRecord[]>;
-  updateSource?(input: UpdateSourceInput): Promise<AssetSourceRecord[]>;
-  removeSource(id: string): Promise<AssetSourceRecord[]>;
-  testSource(input: TestSourceInput): Promise<SourceTestResult>;
-  syncSource(id: string): Promise<{ sources: AssetSourceRecord[]; message: string }>;
   listEvolutionProposals(): Promise<EvolutionListResult>;
-  getEvolutionWatchStatus?(): Promise<EvolutionWatchStatus>;
-  getEvolutionWatchSources(): Promise<WatchSourceConfig[]>;
-  saveEvolutionWatchSources(sources: WatchSourceConfig[]): Promise<WatchSourceConfig[]>;
-  resetEvolutionWatchSources?(): Promise<WatchSourceConfig[]>;
-  scanEvolutionOverrides(workspaceRoot?: string): Promise<EvolutionScanSummary>;
-  watchEvolutionDocs(options?: { sourceIds?: string[]; workspaceRoot?: string }): Promise<EvolutionWatchSummary>;
-  cancelEvolutionWatch(): Promise<{ cancelled: boolean }>;
-  importEvolutionProposal(
-    workspaceRoot?: string,
-  ): Promise<{ outcome: "created" | "duplicate" | "previously-rejected"; proposal?: EvolutionProposal; list: EvolutionListResult } | undefined>;
-  recheckEvolutionProposal(
-    proposalId: string,
-    targetSource: EvolutionTargetSource,
-    editedPatch?: EvolutionPatchEdit,
-  ): Promise<{ proposal: EvolutionProposal; conflicts: string[]; list: EvolutionListResult }>;
-  previewEvolutionProposal(
-    proposalId: string,
-    targetSource: EvolutionTargetSource,
-    editedPatch?: EvolutionPatchEdit,
-  ): Promise<EvolutionPreview>;
-  applyEvolutionProposal(
-    token: string,
-  ): Promise<{ proposal: EvolutionProposal; receipt: EvolutionAppliedReceipt; list: EvolutionListResult }>;
-  rejectEvolutionProposal(
-    proposalId: string,
-    reason?: string,
-  ): Promise<{ proposal: EvolutionProposal; list: EvolutionListResult }>;
-  reopenEvolutionProposal?(
-    proposalId: string,
-  ): Promise<{ proposal: EvolutionProposal; list: EvolutionListResult }>;
-  archiveEvolutionProposal?(
-    proposalId: string,
-  ): Promise<{ proposal: EvolutionProposal; list: EvolutionListResult }>;
-  exportEvolutionPatch(
-    proposalId: string,
-    targetSourceRoot?: string,
-    editedPatch?: EvolutionPatchEdit,
-  ): Promise<{ path: string; sha256: string } | undefined>;
-  onEvolutionWatchProgress(listener: (progress: EvolutionWatchProgress) => void): () => void;
-  onEvolutionWatchState?(listener: (status: EvolutionWatchStatus) => void): () => void;
+  listImprovements(): Promise<Improvement[]>;
+  inspectEvolutionReviewer(): Promise<{ available: boolean; label: string; detail: string }>;
+  importImprovement(): Promise<{ item: Improvement; duplicate: boolean } | undefined>;
+  startImprovement(id: string, options?: { notes?: string; rebuild?: boolean }): Promise<Improvement>;
+  cancelImprovement(id: string): Promise<void>;
+  refreshImprovement(id: string): Promise<Improvement>;
+  openContribution(url: string): Promise<void>;
   onEvolutionUpdated?(listener: () => void): () => void;
   chooseProject(): Promise<ProjectStatus | undefined>;
   listProjects(): Promise<RegisteredProject[]>;
@@ -588,9 +552,6 @@ export type DesktopApi = AssetsApi & {
   forgetProject(root: string): Promise<void>;
   inspectProject(): Promise<ProjectStatus>;
   recoverProject(root?: string): Promise<{ status: ProjectStatus; recoveredPath?: string }>;
-  getDefaultWorkspaceSource(): Promise<WorkspaceSourceInfo | undefined>;
-  chooseWorkspaceSource(): Promise<WorkspaceSourceInfo | undefined>;
-  inspectWorkspaceSource(sourcePath: string): Promise<WorkspaceSourceInfo>;
   previewInstall(request: InstallRequest): Promise<Preview>;
   applyInstall(): Promise<ProjectStatus>;
   checkUpdate(platforms?: PlatformChoice[], rulepacks?: string[]): Promise<UpdateCheck>;

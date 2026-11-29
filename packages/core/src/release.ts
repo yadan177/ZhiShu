@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -9,6 +9,7 @@ import { t, x } from "tar";
 const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const ASSET_NAME = "zhishu-rulepacks.tar.gz";
 const RELEASE_MANIFEST = "zhishu-release.json";
+const PLUGIN_ASSET = "zhishu-plugins.tar.gz";
 const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024;
 const MAX_EXTRACTED_BYTES = 200 * 1024 * 1024;
 const MAX_ENTRIES = 5_000;
@@ -64,7 +65,7 @@ export interface DownloadedRulepacks {
   cleanup: () => Promise<void>;
 }
 
-async function findRelease(repository: string, endpoint: string, fetcher: typeof fetch, expectedTag?: string): Promise<ReleaseInfo> {
+async function findRelease(repository: string, endpoint: string, fetcher: typeof fetch, expectedTag?: string, assetName = ASSET_NAME): Promise<ReleaseInfo> {
   if (!REPOSITORY_PATTERN.test(repository)) throw new Error(`非法 GitHub 仓库标识：${repository}`);
   const response = await fetcher(`https://api.github.com/repos/${repository}/releases/${endpoint}`, {
     headers: { Accept: "application/vnd.github+json", "User-Agent": "ZhiShu" },
@@ -87,15 +88,15 @@ async function findRelease(repository: string, endpoint: string, fetcher: typeof
   if (expectedTag && tagName !== expectedTag) throw new Error(`GitHub Release 标签与请求的 ${expectedTag} 不一致`);
   if (rawRelease.draft === true || rawRelease.prerelease === true) throw new Error(`Release ${tagName} 尚未正式发布`);
   const assets = Array.isArray(rawRelease.assets) ? rawRelease.assets : [];
-  const asset = assets.find((item): item is Record<string, unknown> => isRecord(item) && item.name === ASSET_NAME);
-  if (!asset) throw new Error(`Release ${tagName} 缺少 ${ASSET_NAME}`);
+  const asset = assets.find((item): item is Record<string, unknown> => isRecord(item) && item.name === assetName);
+  if (!asset) throw new Error(`Release ${tagName} 缺少 ${assetName}`);
   if (typeof asset.digest !== "string" || !/^sha256:[a-f0-9]{64}$/.test(asset.digest)) {
     throw new Error(`Release ${tagName} 缺少可信的 SHA-256 摘要`);
   }
   if (typeof asset.size !== "number" || !Number.isInteger(asset.size) || asset.size < 1 || asset.size > MAX_ARCHIVE_BYTES) {
     throw new Error("规则包压缩包体积超限");
   }
-  const expectedUrl = `https://github.com/${repository}/releases/download/${tagName}/${ASSET_NAME}`;
+  const expectedUrl = `https://github.com/${repository}/releases/download/${tagName}/${assetName}`;
   if (asset.browser_download_url !== expectedUrl) throw new Error("Release 下载地址不可信");
   return { version: tagName.replace(/^v/, ""), assetUrl: asset.browser_download_url, digest: asset.digest };
 }
@@ -109,7 +110,20 @@ export async function findReleaseByTag(repository: string, tag: string, fetcher:
   return findRelease(repository, `tags/${tag}`, fetcher, tag);
 }
 
+export async function findLatestPluginRelease(repository: string, fetcher: typeof fetch = fetch): Promise<ReleaseInfo> {
+  return findRelease(repository, "latest", fetcher, undefined, PLUGIN_ASSET);
+}
+
 export async function downloadRulepacks(release: ReleaseInfo, fetcher: typeof fetch = fetch): Promise<DownloadedRulepacks> {
+  return downloadArchive(release, fetcher, "rulepacks");
+}
+
+/** 插件使用独立归档，保持旧版规则安装器的严格目录白名单兼容。 */
+export async function downloadPlugins(release: ReleaseInfo, fetcher: typeof fetch = fetch): Promise<DownloadedRulepacks> {
+  return downloadArchive(release, fetcher, "plugins");
+}
+
+async function downloadArchive(release: ReleaseInfo, fetcher: typeof fetch, directory: "rulepacks" | "plugins"): Promise<DownloadedRulepacks> {
   const response = await fetcher(release.assetUrl, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`规则包下载失败：HTTP ${response.status}`);
   const declaredSize = Number(response.headers.get("content-length"));
@@ -132,7 +146,7 @@ export async function downloadRulepacks(release: ReleaseInfo, fetcher: typeof fe
   if (bytes.length < 1 || bytes.length > MAX_ARCHIVE_BYTES) throw new Error("规则包压缩包体积超限");
   const actual = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
   if (actual !== release.digest) throw new Error("规则包 SHA-256 校验失败；未修改项目");
-  const sourceRoot = await mkdtemp(path.join(os.tmpdir(), "zhishu-release-"));
+  const sourceRoot = await realpath(await mkdtemp(path.join(os.tmpdir(), "zhishu-release-")));
   const archive = path.join(sourceRoot, "rulepacks.tar.gz");
   try {
     await writeFile(archive, bytes);
@@ -156,7 +170,7 @@ export async function downloadRulepacks(release: ReleaseInfo, fetcher: typeof fe
         seen.add(name);
         const manifestEntry = name === RELEASE_MANIFEST && entry.type === "File" && entry.size <= 1024;
         const licenseEntry = name === "LICENSE" && entry.type === "File" && entry.size > 0 && entry.size <= 64 * 1024;
-        const ruleEntry = parts[0] === "rulepacks" && !parts.some((part) => part === ".." || part === "." || part === "") && !name.includes("\\") && !path.posix.isAbsolute(name) && ["File", "Directory"].includes(entry.type);
+        const ruleEntry = parts[0] === directory && !parts.some((part) => part === ".." || part === "." || part === "") && !name.includes("\\") && !path.posix.isAbsolute(name) && ["File", "Directory"].includes(entry.type);
         if (!manifestEntry && !licenseEntry && !ruleEntry) parser.abort(new Error(`规则包归档包含不安全条目：${entry.path}`));
       } });
       const input = createReadStream(archive);
@@ -183,7 +197,8 @@ export async function downloadRulepacks(release: ReleaseInfo, fetcher: typeof fe
     if (!isRecord(metadata) || metadata.schemaVersion !== 1 || metadata.version !== release.version || typeof metadata.sourceCommit !== "string" || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(metadata.sourceCommit)) {
       throw new Error("规则包来源提交记录与 Release 版本不匹配或格式不合法");
     }
-    await readFile(path.join(sourceRoot, "rulepacks", "common", "pack.json"), "utf8");
+    if (directory === "rulepacks") await readFile(path.join(sourceRoot, "rulepacks", "common", "pack.json"), "utf8");
+    else if (!seen.has("LICENSE")) throw new Error("插件归档缺少 LICENSE");
     return { sourceRoot, version: release.version, sourceCommit: metadata.sourceCommit, cleanup: () => rm(sourceRoot, { recursive: true, force: true }) };
   } catch (error) {
     await rm(sourceRoot, { recursive: true, force: true });

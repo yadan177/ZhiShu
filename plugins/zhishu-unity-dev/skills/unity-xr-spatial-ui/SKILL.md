@@ -3,7 +3,7 @@ name: unity-xr-spatial-ui
 description: 用于在 Unity（OpenXR / XR Interaction Toolkit / PICO XR SDK / Meta XR SDK / visionOS PolySpatial）中设计、实现或重构 XR 空间 UI 系统，涵盖 World Space Canvas / UI Toolkit 空间化配置、头部 Yaw-only 初始生成、Lazy Follow 死区与帧率无关阻尼、多窗拓扑与防重叠调度、MR 墙面/桌面/3D 物体碰撞避让、射线与裸手直触热区防抖以及 Canvas 动静拆分性能优化。当 Unity 研发编写空间面板控制器、窗口管理器或排查空间 UI 穿模/抖动/点不准时使用；不用于纯 2D 屏幕 UGUI 或通用 C# 代码审查（走 unity-code-review）。
 metadata:
   title: Unity XR 空间 UI 实现
-  version: "2.1.0"
+  version: "2.2.0"
   role: unity-dev
   rulepacks:
     - common

@@ -3,7 +3,7 @@ name: fs-xr-spatial-ui-impl
 description: 用于在非 Unity 工程中开发或审查空间 UI 与跨端伴随界面，包括 WebXR（Three.js / React Three Fiber）、Apple visionOS（SwiftUI WindowGroup / Ornament / Volume / RealityKit）、PICO Spatial SDK（Kotlin 声明式 Planar/Volumetric Windows）、Meta Spatial SDK 以及与 XR 头显联动的 Web/桌面伴随控制端。覆盖物理尺度与角尺寸换算、Yaw-only 窗口生成、避开中距交互歧义带、多窗折角/弧形布局、Ornaments 附属条、眼动/射线/手势事件防抖、MR 透视可读背板及跨设备参数适配；不用于 Unity C# 工程（走 unity-xr-spatial-ui）或常规纯 2D Web 组件样式审计（走 fs-ui-component-audit）。
 metadata:
   title: 跨端空间 UI 开发实现
-  version: "2.1.0"
+  version: "2.2.0"
   role: fullstack-dev
   rulepacks:
     - common

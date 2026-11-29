@@ -18,7 +18,7 @@ export type PluginImport = {
   skillTitles?: Record<string, string>;
 };
 export type PluginInspection = Omit<PluginImport, "importedAt" | "schemaVersion">;
-const PRESET_ORDER = [
+export const PRESET_ORDER = [
   "zhishu-product-pm",
   "zhishu-ui-design",
   "zhishu-3d-art",
@@ -147,8 +147,18 @@ function inspectFiles(root: string, files: Map<string, Buffer>): PluginInspectio
 export class PluginLibrary {
   private pending: Promise<unknown> = Promise.resolve();
   private readonly presetDirs: string[];
+  private readonly officialDigests = new Map<string, Record<string, string>>();
   constructor(private readonly directory: string, presetDirs: string[] = []) {
-    this.presetDirs = presetDirs;
+    this.presetDirs = [...presetDirs];
+  }
+  /** 正式发布快照优先；保留内置版本和旧快照，避免使已审阅安装计划失效。 */
+  addOfficialDirectory(directory: string, expectedDigests: Record<string, string>): void {
+    this.officialDigests.set(directory, { ...expectedDigests });
+    if (!this.presetDirs.includes(directory)) this.presetDirs.unshift(directory);
+  }
+  private assertOfficial(inspection: PluginInspection, directory: string): void {
+    const expected = this.officialDigests.get(directory);
+    if (expected && expected[inspection.name] !== inspection.sourceDigest) throw new Error("正式插件快照已变化");
   }
   private serial<T>(action: () => Promise<T>): Promise<T> {
     const job = this.pending.then(action, action);
@@ -176,6 +186,7 @@ export class PluginLibrary {
         const candidate = path.join(dir, entry.name);
         try {
           const inspection = await this.inspect(candidate);
+          this.assertOfficial(inspection, dir);
           if (seen.has(inspection.key)) continue;
           seen.add(inspection.key);
           presets.push({
@@ -237,6 +248,7 @@ export class PluginLibrary {
           const info = await lstat(candidate);
           if (!info.isDirectory() || info.isSymbolicLink()) continue;
           const inspection = await this.inspect(candidate);
+          this.assertOfficial(inspection, dir);
           if (inspection.key === key) {
             return {
               root: inspection.sourceRoot,
