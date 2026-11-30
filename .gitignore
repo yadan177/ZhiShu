@@ -23,6 +23,7 @@ Desktop.ini
 *.swp
 *.swo
 *~
+.trae-html-share-packages/
 
 # Unity
 [Ll]ibrary/
