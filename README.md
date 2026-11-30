@@ -1,6 +1,6 @@
 # 智枢（ZhiShu）
 
-智枢定位为独立于任何 AI 编程 IDE 的多项目产品：智枢装在用户电脑上，管理多个项目及各自的规则。通用插件和 Skills 分别交付到所选 IDE 的个人环境，一次安装可在该 IDE 的多个项目中调用；智枢本身不安装进 IDE。桌面应用同时管理插件与技能，CLI 管理项目规则。产品方向是以产品规划、UI 设计、前端、后端、Unity 等场景插件为主要使用入口。Codex 是首个规则入口实现目标；桌面版也可为 Qoder、Cursor、WorkBuddy 生成共享的 `AGENTS.md` 项目入口，后三者的实际客户端加载仍待验收。
+智枢定位为独立于任何 AI 编程 IDE 的多项目产品：智枢装在用户电脑上，管理多个项目及各自的规则。通用插件和 Skills 分别交付到所选 IDE 的个人环境，一次安装可在该 IDE 的多个项目中调用；智枢本身不安装进 IDE。桌面应用同时管理插件与技能，CLI 管理项目规则。产品方向是以产品规划、UI 设计、前端、后端、Unity 等场景插件为主要使用入口。Codex 是首个规则入口实现目标；桌面项目目标工具为 Codex、Antigravity、TRAE，Core / CLI 继续兼容 Qoder、Cursor、WorkBuddy 的共享 `AGENTS.md` 入口，后三者的实际客户端加载仍待验收。
 
 ## 产品结构
 
@@ -15,7 +15,7 @@
 
 ## 当前状态
 
-当前版本基线（2026-11-29）：规则包、Core、CLI 与官方岗位插件为 `2.2.0`（标签 `v2.2.0`）；桌面应用为 `2.3.2`（标签 `desktop-v2.3.2`）。本轮已接入 PRD 第 7 节的多文件改进包、独立 Codex 审核与同 PR 更新。当前代码包含：
+当前版本基线（2026-11-30）：规则包、Core、CLI 与官方岗位插件为 `2.2.0`（标签 `v2.2.0`）；桌面应用为 `2.3.3`（标签 `desktop-v2.3.3`）。本轮优化菜单加载并合并全栈开发/文档安装选项，已有多文件改进包、独立 Codex 审核与同 PR 更新继续保留。当前代码包含：
 
 - 基于证据检测技术栈、多岗位规则包组合与规则自动进化引擎的 TypeScript 核心包（`@zhishu/core`）。
 - 支持 `detect`、`init`（含 `--rulepacks` 与 6 平台 `--targets`）、`validate`、`check`、`diff`、`update`、`recover`、`uninstall` 和 `evolve` 的 `zhishu` CLI。当前改进包入口为 `propose` / `packages`；旧原子提案的 `capture` / `list` / `scan-overrides` / `recheck` / `preview` / `apply --apply` / `reject` / `reopen` / `export` 保留供开发诊断。
@@ -29,7 +29,7 @@
 - 同一 GitHub Release 分发规则与岗位插件，SHA-256 和来源提交校验后供差异预览与确认更新；PR 合并与正式发布分别查询。跨文件一致性由 `npm run check` 覆盖。
 - macOS Apple Silicon 与 Windows x64 桌面安装包，可选择项目、规则包组合与目标平台，预览后安装、更新或卸载规则；Windows 安装包由 GitHub Actions 构建，真实桌面交互仍待持续验收。
 
-当前已发布版本入口：[桌面版 `2.3.2`](https://github.com/yadan177/ZhiShu/releases/tag/desktop-v2.3.2) 与 [`v2.2.0` 规则、插件与 CLI Release](https://github.com/yadan177/ZhiShu/releases/tag/v2.2.0)（历史版本见 [CHANGELOG.md](CHANGELOG.md)）。Qoder、Cursor、WorkBuddy 的实际客户端加载、Windows 实机交互及 TraeWork 客户端识别仍待验收；Codex 适配器尚未实现 Commands / Hooks 交付。
+版本入口：[桌面版 `2.3.3`](https://github.com/yadan177/ZhiShu/releases/tag/desktop-v2.3.3) 与 [`v2.2.0` 规则、插件与 CLI Release](https://github.com/yadan177/ZhiShu/releases/tag/v2.2.0)（实际发布状态以 Release 为准，历史版本见 [CHANGELOG.md](CHANGELOG.md)）。Qoder、Cursor、WorkBuddy 的实际客户端加载、Windows 实机交互及 TraeWork 客户端识别仍待验收；Codex 适配器尚未实现 Commands / Hooks 交付。
 
 ## 业务项目如何使用
 
@@ -44,13 +44,13 @@ zhishu validate /absolute/path/to/project
 
 `init` 只在没有 `agent-rules.yaml` 的项目执行。它检测技术栈，从官方 GitHub Release 下载并校验规则包；已有 `AGENTS.md` 的非受管内容会保留。完整步骤见 [安装与更新指南](项目文档/技术文档/安装与更新指南.md)。
 
-桌面版 `2.3.2` 的当前源码先在「我的项目」添加项目，再到「项目规则」通过自定义下拉框选择项目，支持按岗位自由组合 20 个规则包并多选 OpenAI Codex、Antigravity、TRAE、Qoder、Cursor、WorkBuddy。所有所选平台共用项目中的一套 `.agent-rules/` 规则和一个 `AGENTS.md` 受控入口；在「规则进化」审阅多文件改进包、两轮 AI 报告、自动检查和同一 PR；旧已写入记录只读。CLI 同样支持 `--targets`、`--rulepacks` 与 `evolve` 命令。
+桌面版 `2.3.3` 先在「我的项目」添加项目，再到「项目规则」通过自定义下拉框选择项目，支持按岗位组合 20 个底层规则包；全栈开发与文档规则按 JS/TS、Go、Java、Python 四项成套选择，目标工具可多选 OpenAI Codex、Antigravity、TRAE。所有所选平台共用项目中的一套 `.agent-rules/` 规则和一个 `AGENTS.md` 受控入口；在「规则进化」审阅多文件改进包、两轮 AI 报告、自动检查和同一 PR；旧已写入记录只读。CLI 保留六平台 `--targets`、`--rulepacks` 与 `evolve` 命令。
 
 更新分成三步：`check` 发现新版本，`diff` 展示变更供人审查，`update --apply` 才修改项目文件。桌面版通过「安装规则 / 查看变更 → 确认应用」完成审查写入；项目本地覆盖规则和未知文件受保护。
 
 不再使用时，先运行 `zhishu uninstall /absolute/path/to/project` 查看卸载摘要；如需逐行差异，加 `--details`。审查后运行 `zhishu uninstall /absolute/path/to/project --apply` 卸载项目规则；项目本地文件会保留。
 
-图形界面安装包入口见 [桌面版 `2.3.2` Release](https://github.com/yadan177/ZhiShu/releases/tag/desktop-v2.3.2)，macOS Apple Silicon 也可使用 [阿里云国内下载](https://zhishu.zhinaospace.cn/releases/desktop-v2.3.2/ZhiShu-Desktop-2.3.2-macOS-arm64.dmg)（摘要校验见 [安装指南](项目文档/技术文档/安装与更新指南.md)；桌面 `2.3.2` 起应用内优先国内通道，失败回退 GitHub）。源码和构建方式见 [桌面版说明](packages/desktop-app/README.md)。首次安装使用 DMG / EXE；应用内支持下载、摘要校验与确认安装。默认 macOS 构建执行 ad-hoc 重签，未配置 Developer ID 签名与公证；正式 Windows 签名更新链仅在满足配置条件时启用。
+图形界面安装包入口见 [桌面版 `2.3.3` Release](https://github.com/yadan177/ZhiShu/releases/tag/desktop-v2.3.3)，macOS Apple Silicon 也可使用 [阿里云国内下载](https://zhishu.zhinaospace.cn/releases/desktop-v2.3.3/ZhiShu-Desktop-2.3.3-macOS-arm64.dmg)（摘要校验见 [安装指南](项目文档/技术文档/安装与更新指南.md)；桌面 `2.3.2` 起应用内优先国内通道，失败回退 GitHub）。源码和构建方式见 [桌面版说明](packages/desktop-app/README.md)。首次安装使用 DMG / EXE；应用内支持下载、摘要校验与确认安装。默认 macOS 构建执行 ad-hoc 重签，未配置 Developer ID 签名与公证；正式 Windows 签名更新链仅在满足配置条件时启用。
 
 ## 规则来源
 

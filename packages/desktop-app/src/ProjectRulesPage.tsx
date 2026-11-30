@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Check,
   CheckCircle,
+  Minus,
   Sparkle,
   WarningCircle,
   Wrench,
@@ -13,13 +14,13 @@ import {
   APP_COPY,
   PLATFORM_LIST,
   RULEPACK_BY_ID,
-  RULEPACK_CATALOG,
   RULEPACK_GROUPS,
   STACK_LABELS,
   formatPlatformList,
   resolveImplicitDependencies,
   rulePackDisplayName,
 } from "./copy";
+import { RULE_INSTALL_OPTIONS, countRuleInstallSelections, ruleInstallOptionState } from "./rule-selection";
 import type {
   PlatformChoice,
   ProjectStatus,
@@ -83,7 +84,7 @@ export function ProjectRulesPage({
 }: ProjectRulesPageProps) {
   const implicitDeps = useMemo(() => resolveImplicitDependencies(selectedRulepacks), [selectedRulepacks]);
   const extraRulepacks = useMemo(() => [...new Set([...(status?.rulepacks ?? []), ...selectedRulepacks])]
-    .filter((id) => !RULEPACK_BY_ID[id]).map((id) => ({ id, name: id, dependencies: [] as string[] })), [status, selectedRulepacks]);
+    .filter((id) => !RULEPACK_BY_ID[id]).map((id) => ({ id, name: id, rulepacks: [id] })), [status, selectedRulepacks]);
   const isPackAvailable = (packId: string): boolean => Boolean(RULEPACK_BY_ID[packId]);
 
   const interrupted = (status?.interruptedTransactions.length ?? 0) > 0;
@@ -133,40 +134,37 @@ export function ProjectRulesPage({
   };
 
   const renderPackItem = (
-    pack: { id: string; name: string; dependencies: readonly string[] },
+    pack: { id: string; name: string; rulepacks: readonly string[] },
     disabledAll: boolean,
   ) => {
-    const available = isPackAvailable(pack.id);
+    const available = pack.rulepacks.every(isPackAvailable);
 
-    const selected = selectedRulepacks.includes(pack.id);
-    const implicit = !selected && implicitDeps.has(pack.id);
+    const checked = ruleInstallOptionState(pack, selectedRulepacks, implicitDeps);
+    const selected = pack.rulepacks.some((id) => selectedRulepacks.includes(id));
+    const implicit = !selected && checked !== false;
     const disabled = disabledAll || !available;
     return (
       <button
         type="button"
         key={pack.id}
         role="checkbox"
-        aria-checked={selected || implicit}
+        aria-checked={checked}
         className={`rulepack-item${selected ? " selected" : implicit ? " implicit" : ""}`}
         disabled={disabled}
         onClick={() => onToggleRulepack(pack.id)}
-        title={
-          pack.dependencies.length
-              ? `依赖：${pack.dependencies.join(", ")}`
-              : pack.id
-        }
+        title={pack.rulepacks.join(" · ")}
       >
         <span className="check-box" aria-hidden="true">
-          {(selected || implicit) && <Check size={11} weight="bold" />}
+          {checked === "mixed" ? <Minus size={11} weight="bold" /> : checked && <Check size={11} weight="bold" />}
         </span>
         <span className="rulepack-item-body">
           <span className="rulepack-item-top">
             <span className="rulepack-item-name">{pack.name}</span>
 
-            {implicit && <span className="badge badge--brand">自动依赖</span>}
+            {checked === "mixed" ? <span className="badge badge--muted">部分已选</span> : implicit && <span className="badge badge--brand">自动依赖</span>}
             {!available && <span className="badge badge--muted">未包含</span>}
           </span>
-          <span className="rulepack-item-id">{pack.id}</span>
+          <span className="rulepack-item-id">{pack.rulepacks.length > 1 ? "开发规则 · 文档规则" : pack.id}</span>
         </span>
       </button>
     );
@@ -175,7 +173,7 @@ export function ProjectRulesPage({
   const renderRulepackMatrix = (disabledAll: boolean) => (
     <div className="rulepack-groups">
       {RULEPACK_GROUPS.map((group) => {
-        const items = RULEPACK_CATALOG.filter((item) => item.group === group.id);
+        const items = RULE_INSTALL_OPTIONS.filter((item) => item.group === group.id);
         return (
           <div key={group.id}>
             <div className="rulepack-group-title">{group.title}</div>
@@ -549,7 +547,7 @@ export function ProjectRulesPage({
         <div className="workspace-footer-summary">
           {mode !== "uninstall" ? (
             <>
-              <span>已选 {selectedRulepacks.length} 个规则包</span>
+              <span>已选 {countRuleInstallSelections(selectedRulepacks)} 项</span>
               {implicitDeps.size > 0 && <span className="badge badge--brand">+{implicitDeps.size} 自动依赖</span>}
               <span>·</span>
               <span>{selectedTargets.length} 个平台</span>

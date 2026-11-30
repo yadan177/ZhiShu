@@ -95,9 +95,6 @@ export const PLATFORM_LIST: readonly PlatformMeta[] = [
   { id: "codex", name: "OpenAI Codex", tag: "AGENTS.md" },
   { id: "antigravity", name: "Antigravity", tag: "AGENTS.md" },
   { id: "trae", name: "TRAE", tag: "AGENTS.md" },
-  { id: "cursor", name: "Cursor", tag: "AGENTS.md" },
-  { id: "qoder", name: "Qoder", tag: "AGENTS.md" },
-  { id: "workbuddy", name: "WorkBuddy", tag: "AGENTS.md" },
 ];
 
 export const PLATFORM_NAME: Record<PlatformChoice, string> = {

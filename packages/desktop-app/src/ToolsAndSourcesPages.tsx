@@ -3,18 +3,17 @@ import { ArrowClockwise, Check, CheckCircle, FolderOpen, PencilSimple, Plus, Shi
 import { AssetGlyph, IconTile, glyphForAsset } from "./BrandIcons";
 import { APP_COPY } from "./copy";
 import { Dropdown } from "./Dropdown";
+import { getNavigationData } from "./navigation-data";
+import { useNavigationData } from "./useNavigationData";
 import {
   formatErrorMessage,
   type AssetIde,
   type DesktopApi,
   type InstalledAssetRecord,
   type InstalledMcpRecord,
-  type LegacyAssetCandidate,
-  type LegacyMcpCandidate,
   type McpPreview,
   type McpServerDefinition,
   type McpToolId,
-  type PluginSource,
   type ToolInspection,
   type UserAssetPlan,
 } from "./types";
@@ -105,14 +104,16 @@ export function ToolsPage({
   onOpenAssets: () => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const [tools, setTools] = useState<ToolInspection[]>([]);
+  const navigation = useNavigationData(api);
+  const tools = navigation.snapshot?.tools ?? [];
   const [selectedTool, setSelectedTool] = useState<AssetIde>();
-  const [sources, setSources] = useState<PluginSource[]>([]);
-  const [installedAssets, setInstalledAssets] = useState<InstalledAssetRecord[]>([]);
-  const [legacyItems, setLegacyItems] = useState<LegacyAssetCandidate[]>([]);
-  const [legacyMcps, setLegacyMcps] = useState<LegacyMcpCandidate[]>([]);
-  const [mcpCatalog, setMcpCatalog] = useState<McpServerDefinition[]>([]);
-  const [installedMcps, setInstalledMcps] = useState<InstalledMcpRecord[]>([]);
+  const sources = navigation.sources ?? [];
+  const installedAssets = navigation.snapshot?.assets ?? [];
+  const legacyItems = navigation.snapshot?.legacyAssets ?? [];
+  const legacyMcps = navigation.snapshot?.legacyMcps ?? [];
+  const mcpCatalog = navigation.mcpCatalog ?? [];
+  const installedMcps = navigation.snapshot?.mcps ?? [];
+  const snapshotLoading = Boolean(api && navigation.snapshot === undefined && !navigation.errors.snapshot);
   const [updateKeys, setUpdateKeys] = useState<Record<string, string>>({});
 
   const [showLegacyModal, setShowLegacyModal] = useState(false);
@@ -129,8 +130,10 @@ export function ToolsPage({
     | { kind: "mcp"; toolId: McpToolId; id: string; title: string; targetPath: string }
   >();
 
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [actionBusy, setBusy] = useState(false);
+  const busy = actionBusy || snapshotLoading;
+  const [actionError, setError] = useState("");
+  const error = actionError || Object.values(navigation.errors).filter(Boolean).join("；");
   const [overlayError, setOverlayError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -145,77 +148,29 @@ export function ToolsPage({
     };
   }, [onBusyChange]);
 
-  function setBusyState(next: boolean): void {
+  useEffect(() => {
+    const next = navigation.snapshot?.tools;
+    if (next) setSelectedTool((current) => next.some((tool) => tool.id === current) ? current : next[0]?.id);
+  }, [navigation.snapshot?.tools]);
+
+  function setBusyState(next: boolean, lockNavigation = true): void {
     if (!mountedRef.current) return;
     setBusy(next);
-    onBusyChange?.(next);
-  }
-
-  function updateTools(next: ToolInspection[]): void {
-    setTools(next);
-    setSelectedTool((current) => next.some((tool) => tool.id === current) ? current : next[0]?.id);
+    if (lockNavigation) onBusyChange?.(next);
   }
 
   async function refreshAll(currentApi: DesktopApi, force = false): Promise<void> {
-    const pluginCheck = await currentApi.checkPluginUpdates?.(force);
-    if (!mountedRef.current) return;
-    if (currentApi.getToolsSnapshot) {
-      const [snapshotRes, importsRes, catalogRes] = await Promise.allSettled([
-        currentApi.getToolsSnapshot(),
-        currentApi.listPluginImports(),
-        currentApi.listMcpCatalog(),
-      ]);
-      if (!mountedRef.current) return;
-      const errors: string[] = pluginCheck?.error ? [pluginCheck.error] : [];
-      if (snapshotRes.status === "fulfilled") {
-        updateTools(snapshotRes.value.tools);
-        setInstalledAssets(snapshotRes.value.assets);
-        setInstalledMcps(snapshotRes.value.mcps);
-        setLegacyItems(snapshotRes.value.legacyAssets);
-        setLegacyMcps(snapshotRes.value.legacyMcps);
-      } else {
-        errors.push(formatErrorMessage(snapshotRes.reason));
-      }
-      if (importsRes.status === "fulfilled") setSources(importsRes.value);
-      else errors.push(formatErrorMessage(importsRes.reason));
-      if (catalogRes.status === "fulfilled") setMcpCatalog(catalogRes.value);
-      else errors.push(formatErrorMessage(catalogRes.reason));
-      if (errors.length > 0) setError(errors.join("；"));
-      return;
-    }
-    const [toolRes, importsRes, assetsRes, catalogRes, mcpsRes, legacyRes, legacyMcpRes] = await Promise.allSettled([
-      currentApi.inspectTools(),
-      currentApi.listPluginImports(),
-      currentApi.listUserAssets(),
-      currentApi.listMcpCatalog(),
-      currentApi.listInstalledMcps(),
-      currentApi.inspectLegacyAssets ? currentApi.inspectLegacyAssets() : Promise.resolve([]),
-      currentApi.inspectLegacyMcps ? currentApi.inspectLegacyMcps() : Promise.resolve([]),
-    ]);
-    if (!mountedRef.current) return;
-    const errors: string[] = pluginCheck?.error ? [pluginCheck.error] : [];
-    if (toolRes.status === "fulfilled") updateTools(toolRes.value);
-    else errors.push(formatErrorMessage(toolRes.reason));
-    if (importsRes.status === "fulfilled") setSources(importsRes.value);
-    else errors.push(formatErrorMessage(importsRes.reason));
-    if (assetsRes.status === "fulfilled") setInstalledAssets(assetsRes.value);
-    else errors.push(formatErrorMessage(assetsRes.reason));
-    if (catalogRes.status === "fulfilled") setMcpCatalog(catalogRes.value);
-    else errors.push(formatErrorMessage(catalogRes.reason));
-    if (mcpsRes.status === "fulfilled") setInstalledMcps(mcpsRes.value);
-    else errors.push(formatErrorMessage(mcpsRes.reason));
-    if (legacyRes.status === "fulfilled") setLegacyItems(legacyRes.value);
-    if (legacyMcpRes.status === "fulfilled") setLegacyMcps(legacyMcpRes.value);
-    if (errors.length > 0) setError(errors.join("；"));
+    const data = getNavigationData(currentApi);
+    await Promise.all([data.refresh(true), force ? data.checkUpdates(true) : Promise.resolve()]);
   }
 
   async function run(
     action: () => Promise<void>,
-    options: { overlay?: boolean } = {},
+    options: { overlay?: boolean; lockNavigation?: boolean } = {},
   ): Promise<void> {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
-    setBusyState(true);
+    setBusyState(true, options.lockNavigation);
     if (options.overlay) setOverlayError("");
     else setError("");
     setNotice("");
@@ -228,27 +183,9 @@ export function ToolsPage({
       else setError(msg);
     } finally {
       inFlightRef.current = false;
-      setBusyState(false);
+      setBusyState(false, options.lockNavigation);
     }
   }
-
-  useEffect(() => {
-    if (!api) return;
-    let cancelled = false;
-    setBusy(true);
-    void (async () => {
-      try {
-        await refreshAll(api);
-      } catch (problem) {
-        if (!cancelled && mountedRef.current) setError(formatErrorMessage(problem));
-      } finally {
-        if (!cancelled && mountedRef.current) setBusy(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api]);
 
   // 初次进入选择列表第一项；刷新保留选择，工具消失时回退第一项。
   const selectedToolId = tools.find((tool) => tool.id === selectedTool)?.id ?? tools[0]?.id;
@@ -328,7 +265,7 @@ export function ToolsPage({
             type="button"
             className="secondary-button"
             onClick={() => {
-              if (api) void run(() => refreshAll(api, true));
+              if (api) void run(() => refreshAll(api, true), { lockNavigation: false });
             }}
             disabled={busy || !api}
           >
@@ -387,7 +324,7 @@ export function ToolsPage({
           <div className="tools-list-header-left">
             <h2>{selectedToolId ? `${TOOL_LABELS[selectedToolId]} · 已安装` : "已安装清单"}</h2>
             {totalVisibleCount === 0 ? (
-              <span className="badge badge--muted">0</span>
+              <span className="badge badge--muted">{snapshotLoading ? "…" : "0"}</span>
             ) : (
               <>
                 {normalCount > 0 && <span className="badge badge--success">{normalCount} 正常</span>}
@@ -398,7 +335,11 @@ export function ToolsPage({
           </div>
         </div>
 
-        {totalVisibleCount === 0 ? (
+        {snapshotLoading ? (
+          <div className="empty-state" role="status">正在检测…</div>
+        ) : navigation.errors.snapshot && navigation.snapshot === undefined ? (
+          <div className="empty-state" role="status">检测失败，请重新检查</div>
+        ) : totalVisibleCount === 0 ? (
           <div className="empty-state">
             <span>
               {selectedToolId ? `${TOOL_LABELS[selectedToolId]} 暂无已安装的插件、技能或 MCP` : "尚未检测到 AI 工具"}
