@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="智枢 ZhiShu 官网第二辑视觉方向对比：PRISM、JADE 与 PULSE 三套完整 HTML 实时预览。">
+  <meta name="theme-color" content="#ebe9e4">
+  <title>智枢 ZhiShu — 风格试作 / 第二辑</title>
+  <style>
+    :root {
+      --canvas: #ebe9e4;
+      --paper: #f7f6f2;
+      --ink: #1b1b19;
+      --muted: #696963;
+      --faint: #8b8a83;
+      --line: #c9c7c0;
+      --line-soft: #dbd9d2;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --serif: "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+      --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --shell: 1440px;
+      --gutter: clamp(24px, 4.5vw, 72px);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+    body {
+      margin: 0;
+      overflow-x: hidden;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 16px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+    a { color: inherit; text-decoration: none; }
+    h1, h2, h3, p, figure { margin: 0; }
+    ul, ol { margin: 0; padding: 0; list-style: none; }
+    ::selection { background: var(--ink); color: var(--paper); }
+    :focus-visible { outline: 2px solid var(--ink); outline-offset: 5px; }
+    .shell { width: min(var(--shell), calc(100% - var(--gutter) * 2)); margin-inline: auto; }
+    .numeric { font-variant-numeric: tabular-nums lining-nums; }
+    .micro { font-family: var(--mono); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; }
+    .skip-link {
+      position: fixed;
+      z-index: 100;
+      top: 12px;
+      left: 12px;
+      padding: 10px 16px;
+      background: var(--ink);
+      color: var(--paper);
+      transform: translateY(-180%);
+    }
+    .skip-link:focus { transform: translateY(0); }
+
+    .site-header { border-bottom: 1px solid var(--line); }
+    .nav { min-height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+    .brand { display: inline-flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      width: 29px;
+      height: 29px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--ink);
+      border-radius: 50%;
+      font-family: var(--serif);
+      font-size: 15px;
+    }
+    .brand-name { font-size: 14px; font-weight: 650; letter-spacing: .1em; }
+    .brand-edition { padding-left: 12px; border-left: 1px solid var(--line); color: var(--muted); }
+    .current-site { display: inline-flex; align-items: center; gap: 16px; min-height: 44px; font-size: 12px; letter-spacing: .05em; }
+    .current-site span { transition: transform 200ms ease; }
+    .current-site:hover span { transform: translate(3px, -3px); }
+
+    .intro { position: relative; padding: clamp(64px, 8vw, 122px) 0 clamp(54px, 6vw, 88px); overflow: hidden; }
+    .intro::after {
+      content: "D—F";
+      position: absolute;
+      z-index: 0;
+      right: -0.04em;
+      bottom: -0.24em;
+      color: transparent;
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: clamp(150px, 26vw, 390px);
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -.09em;
+      -webkit-text-stroke: 1px rgba(27, 27, 25, .07);
+      pointer-events: none;
+    }
+    .intro-grid { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(280px, .55fr); align-items: end; gap: 64px; }
+    .intro-kicker { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; color: var(--muted); }
+    .intro-kicker::before { content: ""; width: 28px; height: 1px; background: var(--ink); }
+    .intro h1 { max-width: 880px; font-family: var(--serif); font-size: clamp(52px, 7vw, 100px); font-weight: 500; line-height: 1.12; letter-spacing: -.055em; }
+    .intro h1 span { display: block; margin-left: .9em; }
+    .intro-aside { padding-bottom: 9px; }
+    .intro-aside > p { max-width: 360px; color: var(--muted); font-size: 14px; line-height: 1.9; }
+    .jump-links { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 28px; }
+    .jump-links a { position: relative; display: inline-flex; align-items: baseline; gap: 8px; min-height: 38px; padding: 8px 0; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; }
+    .jump-links a::after { content: ""; position: absolute; right: 0; bottom: 4px; left: 0; height: 1px; background: var(--ink); transform: scaleX(.22); transform-origin: left; transition: transform 220ms ease; }
+    .jump-links a:hover::after { transform: scaleX(1); }
+    .jump-links small { color: var(--faint); font-size: 8px; }
+
+    .direction { padding: 0 0 clamp(80px, 9vw, 136px); scroll-margin-top: 24px; }
+    .direction + .direction { padding-top: clamp(66px, 7vw, 104px); border-top: 1px solid var(--line); }
+    .direction-head { display: grid; grid-template-columns: 142px minmax(0, 1fr) auto; align-items: end; gap: 32px; padding: 24px 0 30px; border-top: 1px solid var(--ink); }
+    .direction-code { align-self: start; display: flex; align-items: center; gap: 13px; padding-top: 8px; }
+    .direction-code strong { font-family: Arial, Helvetica, sans-serif; font-size: 46px; font-weight: 400; line-height: 1; letter-spacing: -.06em; }
+    .direction-code span { color: var(--muted); }
+    .direction-title { display: flex; align-items: baseline; gap: 20px; }
+    .direction-title h2 { font-family: var(--serif); font-size: clamp(34px, 4vw, 56px); font-weight: 500; line-height: 1.2; letter-spacing: -.035em; }
+    .direction-title p { color: var(--muted); font-size: 12px; letter-spacing: .04em; }
+    .open-link { display: inline-flex; align-items: center; justify-content: space-between; gap: 34px; min-height: 44px; padding: 10px 0; border-bottom: 1px solid var(--ink); font-size: 12px; letter-spacing: .06em; white-space: nowrap; }
+    .open-link span { font-size: 17px; transition: transform 200ms ease; }
+    .open-link:hover span { transform: translate(3px, -3px); }
+    .direction-sub { display: grid; grid-template-columns: 142px minmax(0, 1fr) auto; gap: 32px; margin: -10px 0 28px; }
+    .palette { display: flex; align-items: center; gap: 6px; padding-top: 5px; }
+    .palette i { width: 13px; height: 13px; border: 1px solid rgba(27, 27, 25, .15); border-radius: 50%; background: var(--swatch); }
+    .direction-sub > p { max-width: 620px; color: var(--muted); font-size: 13px; }
+    .preview-note { color: var(--faint); font-size: 10px; letter-spacing: .06em; white-space: nowrap; }
+
+    .preview { overflow: hidden; border: 1px solid #b8b6af; border-radius: 4px; background: var(--paper); box-shadow: 0 18px 50px -34px rgba(27, 27, 25, .48); }
+    .preview-bar { min-height: 44px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; padding: 0 15px; border-bottom: 1px solid var(--line-soft); color: var(--muted); background: #f1f0ec; font-size: 9px; }
+    .window-dots { display: flex; gap: 5px; }
+    .window-dots i { width: 7px; height: 7px; border: 1px solid #aaa8a1; border-radius: 50%; }
+    .preview-file { font-family: var(--mono); letter-spacing: .05em; }
+    .preview-status { justify-self: end; display: inline-flex; align-items: center; gap: 7px; letter-spacing: .08em; }
+    .preview-status::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: #73736c; }
+    .preview iframe { display: block; width: 100%; height: clamp(620px, 66vw, 900px); border: 0; background: var(--paper); }
+    .direction-foot { display: flex; justify-content: space-between; gap: 24px; margin-top: 14px; color: var(--muted); font-size: 10px; }
+    .direction-foot span:last-child { font-family: var(--mono); font-size: 9px; letter-spacing: .12em; }
+
+    .decision { padding: clamp(70px, 8vw, 112px) 0; border-top: 1px solid var(--line); }
+    .decision-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(280px, .8fr); align-items: end; gap: 64px; }
+    .decision h2 { max-width: 760px; margin-top: 20px; font-family: var(--serif); font-size: clamp(40px, 5vw, 68px); font-weight: 500; line-height: 1.25; letter-spacing: -.04em; }
+    .decision-copy { color: var(--muted); font-size: 14px; line-height: 1.95; }
+    .decision-copy p + p { margin-top: 14px; }
+    .site-footer { border-top: 1px solid var(--line); }
+    .footer-inner { min-height: 88px; display: flex; align-items: center; justify-content: space-between; gap: 24px; color: var(--muted); font-size: 10px; }
+    .footer-inner strong { color: var(--ink); font-size: 12px; letter-spacing: .1em; }
+    .footer-inner a { min-height: 44px; display: inline-flex; align-items: center; }
+    .footer-inner a:hover { color: var(--ink); }
+
+    @media (max-width: 960px) {
+      :root { --gutter: 32px; }
+      .intro-grid { grid-template-columns: minmax(0, 1.2fr) minmax(250px, .8fr); gap: 40px; }
+      .direction-head, .direction-sub { grid-template-columns: 100px minmax(0, 1fr) auto; gap: 20px; }
+      .direction-title { display: block; }
+      .direction-title p { margin-top: 6px; }
+      .direction-code strong { font-size: 39px; }
+      .direction-sub > p { font-size: 12px; }
+      .preview iframe { height: 760px; }
+      .decision-grid { gap: 40px; }
+    }
+    @media (max-width: 600px) {
+      :root { --gutter: 18px; }
+      .nav { min-height: 68px; gap: 12px; }
+      .brand { gap: 8px; }
+      .brand-mark { width: 26px; height: 26px; font-size: 13px; }
+      .brand-name { font-size: 12px; }
+      .brand-edition { display: none; }
+      .current-site { gap: 8px; font-size: 10px; }
+      .intro { padding: 56px 0 62px; }
+      .intro::after { right: -.02em; bottom: -.08em; font-size: 48vw; }
+      .intro-grid { display: block; }
+      .intro-kicker { margin-bottom: 22px; font-size: 8px; }
+      .intro h1 { font-size: clamp(45px, 14vw, 66px); line-height: 1.16; }
+      .intro h1 span { margin-left: .35em; }
+      .intro-aside { margin-top: 32px; padding: 0; }
+      .intro-aside > p { max-width: 310px; font-size: 12px; }
+      .jump-links { gap: 5px 18px; margin-top: 19px; }
+      .jump-links a { font-size: 10px; }
+      .direction { padding-bottom: 76px; }
+      .direction + .direction { padding-top: 62px; }
+      .direction-head { grid-template-columns: 58px minmax(0, 1fr); gap: 14px; padding: 18px 0 20px; }
+      .direction-code { gap: 7px; padding-top: 5px; }
+      .direction-code strong { font-size: 34px; }
+      .direction-code span { font-size: 8px; letter-spacing: .08em; }
+      .direction-title h2 { font-size: 35px; }
+      .direction-title p { font-size: 10px; }
+      .open-link { grid-column: 2; justify-self: start; gap: 26px; margin-top: 3px; font-size: 11px; }
+      .direction-sub { grid-template-columns: 58px minmax(0, 1fr); gap: 10px 14px; margin: 0 0 22px; }
+      .palette { grid-column: 1; align-self: start; flex-wrap: wrap; gap: 4px; }
+      .palette i { width: 10px; height: 10px; }
+      .direction-sub > p { grid-column: 2; font-size: 11px; }
+      .preview-note { display: none; }
+      .preview-bar { grid-template-columns: auto 1fr; min-height: 39px; padding-inline: 11px; }
+      .preview-file { justify-self: end; font-size: 8px; }
+      .preview-status { display: none; }
+      .preview iframe { height: 680px; }
+      .direction-foot { font-size: 9px; }
+      .direction-foot span:last-child { display: none; }
+      .decision { padding: 66px 0 72px; }
+      .decision-grid { display: block; }
+      .decision h2 { font-size: 39px; }
+      .decision-copy { margin-top: 28px; font-size: 12px; }
+      .footer-inner { min-height: 112px; align-items: flex-start; flex-direction: column; justify-content: center; gap: 3px; padding-block: 20px; }
+      .footer-inner .micro { margin-top: 5px; font-size: 8px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到风格预览</a>
+  <header class="site-header">
+    <div class="nav shell">
+      <div class="brand" aria-label="智枢设计实验室">
+        <span class="brand-mark" aria-hidden="true">枢</span>
+        <span class="brand-name">智枢 / 风格试作</span>
+        <span class="brand-edition micro numeric">SECOND EDITION · D—F</span>
+      </div>
+      <a class="current-site" href="../gallery/index.html">查看上一辑 <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="intro shell" aria-labelledby="page-title">
+      <div class="intro-grid">
+        <div>
+          <p class="intro-kicker micro">ZHISHU / WEBSITE DIRECTIONS</p>
+          <h1 id="page-title">三种风格，<span>直接看真页面。</span></h1>
+        </div>
+        <div class="intro-aside">
+          <p>同一组真实产品内容，三种独立视觉表达。预览均可滚动，也可打开完整页面逐项比较。</p>
+          <nav class="jump-links" aria-label="跳转到风格">
+            <a href="#prism">D / PRISM <small>01</small></a>
+            <a href="#jade">E / JADE <small>02</small></a>
+            <a href="#pulse">F / PULSE <small>03</small></a>
+          </nav>
+        </div>
+      </div>
+    </section>
+
+    <section class="direction shell" id="prism" aria-labelledby="prism-title">
+      <header class="direction-head">
+        <div class="direction-code"><strong>D</strong><span class="micro">01 / 03</span></div>
+        <div class="direction-title"><h2 id="prism-title">PRISM / 棱镜</h2><p>编辑感 · 光谱秩序 · 轻盈精密</p></div>
+        <a class="open-link" href="./d-prism.html">打开完整页面 <span aria-hidden="true">↗</span></a>
+      </header>
+      <div class="direction-sub">
+        <div class="palette" aria-label="珍珠白、墨黑、紫罗兰、桃粉、薄荷绿">
+          <i style="--swatch:#f7f5ef"></i><i style="--swatch:#1b191d"></i><i style="--swatch:#8b68c7"></i><i style="--swatch:#dc8c7f"></i><i style="--swatch:#65a98f"></i>
+        </div>
+        <p>用棱镜折射表达“统一来源，各归其位”，以中英混排、细线与留白建立清晰的编辑秩序。</p>
+        <span class="preview-note">实时 HTML · 可在预览内滚动</span>
+      </div>
+      <figure class="preview">
+        <div class="preview-bar">
+          <div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+          <span class="preview-file">d-prism.html</span>
+          <span class="preview-status">LIVE DOCUMENT</span>
+        </div>
+        <iframe src="./d-prism.html" title="D / PRISM 棱镜风格完整页面预览" loading="eager"></iframe>
+      </figure>
+      <div class="direction-foot"><span>珍珠白为底，紫罗兰、桃粉与薄荷绿构成光谱。</span><span>REFRACTION / ORDER</span></div>
+    </section>
+
+    <section class="direction shell" id="jade" aria-labelledby="jade-title">
+      <header class="direction-head">
+        <div class="direction-code"><strong>E</strong><span class="micro">02 / 03</span></div>
+        <div class="direction-title"><h2 id="jade-title">JADE / 青玉</h2><p>当代东方 · 温润克制 · 中枢意象</p></div>
+        <a class="open-link" href="./e-jade.html">打开完整页面 <span aria-hidden="true">↗</span></a>
+      </header>
+      <div class="direction-sub">
+        <div class="palette" aria-label="暖白、深青玉、浅玉、琥珀金">
+          <i style="--swatch:#f5f1e8"></i><i style="--swatch:#173c34"></i><i style="--swatch:#7fa893"></i><i style="--swatch:#b38443"></i>
+        </div>
+        <p>以玉璧回应“枢”的产品含义，用偏轴宋体、横向长卷和编号目录呈现沉静的东方秩序。</p>
+        <span class="preview-note">实时 HTML · 可在预览内滚动</span>
+      </div>
+      <figure class="preview">
+        <div class="preview-bar">
+          <div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+          <span class="preview-file">e-jade.html</span>
+          <span class="preview-status">LIVE DOCUMENT</span>
+        </div>
+        <iframe src="./e-jade.html" title="E / JADE 青玉风格完整页面预览" loading="lazy"></iframe>
+      </figure>
+      <div class="direction-foot"><span>暖白与深青玉为主，琥珀金只用于关键落点。</span><span>BALANCE / RESTRAINT</span></div>
+    </section>
+
+    <section class="direction shell" id="pulse" aria-labelledby="pulse-title">
+      <header class="direction-head">
+        <div class="direction-code"><strong>F</strong><span class="micro">03 / 03</span></div>
+        <div class="direction-title"><h2 id="pulse-title">PULSE / 脉冲</h2><p>高对比 · 巨字轨道 · 数字节拍</p></div>
+        <a class="open-link" href="./f-pulse.html">打开完整页面 <span aria-hidden="true">↗</span></a>
+      </header>
+      <div class="direction-sub">
+        <div class="palette" aria-label="深紫黑、酸性青柠、珊瑚橙、柔紫">
+          <i style="--swatch:#0e0913"></i><i style="--swatch:#c9ff45"></i><i style="--swatch:#ff816b"></i><i style="--swatch:#b7a0ea"></i>
+        </div>
+        <p>把规则的流动转译为轨道与节拍，以巨型字幅和高饱和信号色形成更鲜明的技术表达。</p>
+        <span class="preview-note">实时 HTML · 可在预览内滚动</span>
+      </div>
+      <figure class="preview">
+        <div class="preview-bar">
+          <div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+          <span class="preview-file">f-pulse.html</span>
+          <span class="preview-status">LIVE DOCUMENT</span>
+        </div>
+        <iframe src="./f-pulse.html" title="F / PULSE 脉冲风格完整页面预览" loading="lazy"></iframe>
+      </figure>
+      <div class="direction-foot"><span>深紫黑为底，青柠、珊瑚橙与柔紫构成强信号。</span><span>RHYTHM / FLOW</span></div>
+    </section>
+
+    <section class="decision" aria-labelledby="decision-title">
+      <div class="decision-grid shell">
+        <div>
+          <p class="micro">NEXT / YOUR CALL</p>
+          <h2 id="decision-title">选一个方向，<br>也可以重新组合。</h2>
+        </div>
+        <div class="decision-copy">
+          <p>可按整体风格选择，也可分别指定喜欢的配色、字体、首屏构图与产品界面。</p>
+          <p>例如：“E 的气质 + D 的产品界面”，或“F 的配色，但降低动效与字幅强度”。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner shell">
+      <strong>智枢 ZhiShu</strong>
+      <a href="../gallery/index.html">查看上一辑</a>
+      <span class="micro numeric">DESIGN LAB / SECOND EDITION / D—F</span>
+    </div>
+  </footer>
+</body>
+</html>

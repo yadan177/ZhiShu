@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>智枢官网 · 风格对比台</title>
+<style>
+  :root {
+    --bg: #0B0E14;
+    --panel: #131826;
+    --line: #242B3D;
+    --text: #E8ECF4;
+    --text-2: #9AA6BC;
+    --text-3: #647089;
+    --brand: #60A5FA;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.7; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration: none; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+
+  header.page {
+    padding: 56px 32px 36px;
+    max-width: 1280px; margin: 0 auto;
+    border-bottom: 1px solid var(--line);
+  }
+  header.page .kicker { font-family: var(--mono); font-size: 12px; letter-spacing: .2em; color: var(--brand); text-transform: uppercase; margin-bottom: 14px; }
+  header.page h1 { margin: 0 0 12px; font-size: clamp(26px, 3.4vw, 38px); font-weight: 800; letter-spacing: -.01em; }
+  header.page p { margin: 0; color: var(--text-2); max-width: 60em; font-size: 15px; }
+  header.page .actions { margin-top: 22px; display: flex; gap: 12px; flex-wrap: wrap; }
+  .pill { font-family: var(--mono); font-size: 12.5px; border: 1px solid var(--line); border-radius: 999px; padding: 7px 15px; color: var(--text-2); transition: all .18s; }
+  .pill:hover { border-color: var(--brand); color: var(--brand); }
+  .pill.primary { background: var(--brand); border-color: var(--brand); color: #0B0E14; font-weight: 700; }
+
+  main { max-width: 1280px; margin: 0 auto; padding: 8px 32px 80px; }
+  .sample { margin-top: 44px; }
+  .sample-head {
+    display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap;
+    padding: 0 4px 16px;
+  }
+  .sample-head .letter {
+    font-family: var(--mono); font-size: 13px; font-weight: 700;
+    width: 34px; height: 34px; border-radius: 8px;
+    display: grid; place-items: center;
+    background: var(--brand); color: #0B0E14;
+  }
+  .sample-head h2 { margin: 0; font-size: 21px; font-weight: 800; }
+  .sample-head .desc { color: var(--text-2); font-size: 13.5px; flex: 1; min-width: 240px; }
+  .sample-head .open { font-family: var(--mono); font-size: 12.5px; color: var(--brand); border: 1px solid var(--line); border-radius: 7px; padding: 7px 14px; transition: all .18s; }
+  .sample-head .open:hover { border-color: var(--brand); background: rgba(96,165,250,.08); }
+  .frame-wrap {
+    border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+    background: var(--panel);
+    box-shadow: 0 24px 60px -30px rgba(0,0,0,.8);
+  }
+  .frame-bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 11px 16px; border-bottom: 1px solid var(--line);
+    background: #0F1420;
+  }
+  .frame-bar i { width: 10px; height: 10px; border-radius: 50%; background: #2C3446; display: block; }
+  .frame-bar .url { font-family: var(--mono); font-size: 12px; color: var(--text-3); margin-left: 8px; }
+  iframe { display: block; width: 100%; height: 760px; border: 0; background: #fff; }
+
+  .compare-note {
+    margin-top: 40px; padding: 22px 26px;
+    border: 1px dashed var(--line); border-radius: 12px;
+    color: var(--text-2); font-size: 14px; background: rgba(19,24,38,.5);
+  }
+  .compare-note strong { color: var(--text); }
+  .compare-note ul { margin: 12px 0 0; padding-left: 20px; }
+  .compare-note li { margin: 6px 0; }
+  .compare-note code { font-family: var(--mono); font-size: 12.5px; color: var(--brand); }
+
+  @media (max-width: 720px) {
+    header.page, main { padding-left: 18px; padding-right: 18px; }
+    iframe { height: 620px; }
+  }
+</style>
+</head>
+<body>
+<header class="page">
+  <div class="kicker">ZhiShu Website · Style Gallery</div>
+  <h1>智枢官网 · 三种视觉风格对比</h1>
+  <p>三个样板使用<strong>完全相同的真实内容</strong>（hero、20/158/6/48 数据、六个岗位插件），只改变设计语言。下方为实时渲染，可在框内滚动查看；也可点右上角在新标签打开完整页面。选定后我会把该风格扩展成完整官网。</p>
+  <div class="actions">
+    <a class="pill" href="../index.html" target="_blank" rel="noopener">查看当前正式版（深色，待替换）</a>
+    <a class="pill primary" href="a-editorial.html" target="_blank" rel="noopener">A 新窗口打开</a>
+    <a class="pill primary" href="b-engineering.html" target="_blank" rel="noopener">B 新窗口打开</a>
+    <a class="pill primary" href="c-magazine.html" target="_blank" rel="noopener">C 新窗口打开</a>
+  </div>
+</header>
+
+<main>
+  <section class="sample">
+    <div class="sample-head">
+      <span class="letter">A</span>
+      <h2>浅色 · 精致编辑风</h2>
+      <span class="desc">米白画布 + 衬线大标题 + 品牌蓝克制点缀，与桌面端 Light Precision 视觉同源，专业耐看、最稳妥。</span>
+      <a class="open" href="a-editorial.html" target="_blank" rel="noopener">新窗口打开 ↗</a>
+    </div>
+    <div class="frame-wrap">
+      <div class="frame-bar"><i></i><i></i><i></i><span class="url">gallery/a-editorial.html</span></div>
+      <iframe src="a-editorial.html" title="风格 A 浅色精致编辑风预览" loading="lazy"></iframe>
+    </div>
+  </section>
+
+  <section class="sample">
+    <div class="sample-head">
+      <span class="letter">B</span>
+      <h2>深色 · 高对比工程风</h2>
+      <span class="desc">中性黑底 + 硬网格细线 + 等宽大数字，无渐变无玻璃，Linear / Vercel 式克制技术质感。</span>
+      <a class="open" href="b-engineering.html" target="_blank" rel="noopener">新窗口打开 ↗</a>
+    </div>
+    <div class="frame-wrap">
+      <div class="frame-bar"><i></i><i></i><i></i><span class="url">gallery/b-engineering.html</span></div>
+      <iframe src="b-engineering.html" title="风格 B 深色高对比工程风预览" loading="lazy"></iframe>
+    </div>
+  </section>
+
+  <section class="sample">
+    <div class="sample-head">
+      <span class="letter">C</span>
+      <h2>杂志 · 海报破格风</h2>
+      <span class="desc">暖纸色 + 超大黑体 + 朱砂跳色 + 硬阴影剪报卡片，记忆点最强、最有设计感，风格更激进。</span>
+      <a class="open" href="c-magazine.html" target="_blank" rel="noopener">新窗口打开 ↗</a>
+    </div>
+    <div class="frame-wrap">
+      <div class="frame-bar"><i></i><i></i><i></i><span class="url">gallery/c-magazine.html</span></div>
+      <iframe loading="lazy" src="c-magazine.html" title="风格 C 杂志海报破格风预览"></iframe>
+    </div>
+  </section>
+
+  <div class="compare-note">
+    <strong>挑选建议（供参考，不替你决定）：</strong>
+    <ul>
+      <li>追求<strong>专业可信、与产品统一、长期耐看</strong>：选 <code>A</code>，官网和桌面端像同一个产品。</li>
+      <li>受众是<strong>开发者、想要硬核技术气质</strong>：选 <code>B</code>，信息密度和工程感最强。</li>
+      <li>想要<strong>差异化、让人记住、偏品牌表达</strong>：选 <code>C</code>，但企业严肃感弱一些。</li>
+      <li>也可以组合，例如「A 的浅色体系 + C 的大标题张力」，告诉我即可。</li>
+    </ul>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>风格 B · 深色高对比工程风 — 智枢官网样板</title>
+<style>
+  /* ============ 风格 B：深色高对比工程风（中性黑底 / 硬网格 / 等宽数字 / 无渐变无玻璃） ============ */
+  :root {
+    --bg: #0A0B0D;
+    --panel: #111317;
+    --panel-2: #161920;
+    --line: #242932;
+    --line-2: #313742;
+    --text: #E7EAEE;
+    --text-2: #9AA3B0;
+    --text-3: #5F6875;
+    --accent: #6EA8FF;
+    --accent-bg: rgba(110,168,255,.10);
+    --green: #4ADE80;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: var(--sans); font-size: 15.5px; line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+    background-image: linear-gradient(rgba(148,163,184,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,.035) 1px, transparent 1px);
+    background-size: 64px 64px;
+  }
+  a { color: inherit; text-decoration: none; }
+  code { font-family: var(--mono); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 32px; }
+
+  /* 导航：硬边线，无模糊 */
+  .topbar { border-bottom: 1px solid var(--line); background: var(--bg); position: sticky; top: 0; z-index: 20; }
+  .topbar .wrap { display: flex; align-items: center; height: 64px; gap: 30px; }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+  .logo svg { width: 26px; height: 26px; }
+  .logo .en { font-family: var(--mono); color: var(--text-3); font-size: 12px; font-weight: 400; letter-spacing: .12em; }
+  .topnav { display: flex; gap: 26px; }
+  .topnav a { font-family: var(--mono); font-size: 12.5px; color: var(--text-2); }
+  .topnav a:hover { color: var(--accent); }
+  .topbar .right { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+  .ver { font-family: var(--mono); font-size: 11.5px; color: var(--text-3); border: 1px solid var(--line); padding: 4px 9px; border-radius: 4px; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; border-radius: 5px; padding: 10px 20px; border: 1px solid var(--line-2); cursor: pointer; transition: all .16s ease; white-space: nowrap; font-family: var(--sans); }
+  .btn-primary { background: var(--text); color: #0A0B0D; border-color: var(--text); }
+  .btn-primary:hover { background: #fff; }
+  .btn-ghost { background: transparent; color: var(--text); }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Hero */
+  .hero { padding: 96px 0 80px; }
+  .hero-grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 64px; align-items: stretch; }
+  .kicker { font-family: var(--mono); font-size: 12px; color: var(--accent); letter-spacing: .14em; margin-bottom: 26px; display: flex; align-items: center; gap: 10px; }
+  .kicker::before { content: "//"; color: var(--text-3); }
+  h1 { margin: 0 0 24px; font-size: clamp(34px, 4.2vw, 52px); line-height: 1.22; font-weight: 800; letter-spacing: -.015em; text-wrap: balance; }
+  h1 .hl { color: var(--accent); }
+  .lead { margin: 0 0 32px; color: var(--text-2); font-size: 16px; max-width: 34em; }
+  .lead strong { color: var(--text); font-weight: 650; }
+  .hero-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+  .hero-meta { margin-top: 30px; display: flex; gap: 22px; flex-wrap: wrap; font-family: var(--mono); font-size: 11.5px; color: var(--text-3); }
+  .hero-meta span::before { content: "◆ "; color: var(--accent); font-size: 9px; }
+
+  /* 终端：面板风，方角，标签替代红绿灯 */
+  .terminal { background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; }
+  .terminal-bar { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
+  .terminal-bar .tag { font-family: var(--mono); font-size: 11px; color: var(--text-3); border: 1px solid var(--line); border-radius: 3px; padding: 2px 7px; }
+  .terminal-bar .live { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--green); display: flex; align-items: center; gap: 6px; }
+  .terminal-bar .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+  .terminal-body { padding: 20px; font-family: var(--mono); font-size: 12.5px; line-height: 1.92; overflow-x: auto; flex: 1; }
+  .p { color: var(--green); } .c { color: var(--text); } .o { color: var(--text-2); } .h { color: var(--accent); } .m { color: #FBBF24; } .d { color: var(--text-3); }
+  .ruleline { border: none; border-top: 1px solid var(--line); margin: 13px 0; }
+
+  /* 数据带：硬网格四宫格，等宽大数字 */
+  .stats { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--panel); }
+  .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .stat { padding: 40px 26px; border-right: 1px solid var(--line); }
+  .stat:last-child { border-right: none; }
+  .stat .n { font-family: var(--mono); font-size: clamp(36px, 3.8vw, 48px); font-weight: 700; line-height: 1; letter-spacing: -.02em; }
+  .stat .n em { font-style: normal; color: var(--accent); }
+  .stat .t { margin-top: 12px; font-size: 13.5px; color: var(--text); font-weight: 600; }
+  .stat .s { margin-top: 5px; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
+
+  /* 插件区：表格式硬卡片 */
+  section { padding: 88px 0; }
+  .sec-head { margin-bottom: 40px; }
+  .sec-tag { font-family: var(--mono); font-size: 12px; letter-spacing: .16em; color: var(--accent); }
+  .sec-tag::before { content: "// "; color: var(--text-3); }
+  .sec-head h2 { margin: 12px 0 0; font-size: clamp(24px, 2.8vw, 32px); font-weight: 800; letter-spacing: -.01em; }
+  .sec-head .sub { margin-top: 10px; color: var(--text-3); font-family: var(--mono); font-size: 12px; }
+  .plugins { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--panel); }
+  .plugin { padding: 26px 24px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); transition: background .16s ease; display: flex; flex-direction: column; }
+  .plugin:nth-child(3n) { border-right: none; }
+  .plugin:nth-last-child(-n+3) { border-bottom: none; }
+  .plugin:hover { background: var(--panel-2); }
+  .plugin .pt { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .picon { font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--accent); border: 1px solid rgba(110,168,255,.35); background: var(--accent-bg); border-radius: 4px; padding: 5px 9px; letter-spacing: .08em; }
+  .pcount { font-family: var(--mono); font-size: 11px; color: var(--text-2); }
+  .pcount b { color: var(--accent); font-weight: 700; }
+  .plugin h3 { margin: 0 0 8px; font-size: 16.5px; font-weight: 700; }
+  .plugin p { margin: 0; color: var(--text-2); font-size: 13px; flex: 1; }
+  .plugin .pf { margin-top: 18px; padding-top: 12px; border-top: 1px dashed var(--line); font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
+
+  .gallery-note { margin-top: 56px; padding: 18px 22px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 4px; color: var(--text-2); font-size: 13px; background: var(--panel); }
+  .gallery-note code { color: var(--accent); }
+  .gallery-note a { color: var(--accent); font-family: var(--mono); font-size: 12px; }
+
+  @media (max-width: 960px) {
+    .hero-grid { grid-template-columns: 1fr; gap: 44px; }
+    .stats-grid { grid-template-columns: repeat(2, 1fr); }
+    .stat:nth-child(2) { border-right: none; }
+    .stat:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+    .plugins { grid-template-columns: 1fr; }
+    .plugin { border-right: none !important; }
+    .plugin:not(:last-child) { border-bottom: 1px solid var(--line) !important; }
+    .topnav, .ver { display: none; }
+  }
+  @media (max-width: 540px) {
+    .wrap { padding: 0 18px; }
+    .stats-grid { grid-template-columns: 1fr; }
+    .stat { border-right: none; border-bottom: 1px solid var(--line); }
+    .stat:last-child { border-bottom: none; }
+    .hero { padding: 60px 0 52px; }
+    .btn { width: 100%; justify-content: center; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap">
+    <a class="logo" href="#">
+      <svg viewBox="0 0 256 256" fill="none" aria-hidden="true">
+        <path d="M 139.74 87.84 L 169.06 58.51 Q 174.37 53.21 180.57 57.43 A 88 88 0 0 1 210.19 159.46 Q 207.21 166.34 201.91 161.04 L 139.74 98.87 Q 134.22 93.35 139.74 87.84 Z" fill="#6EA8FF"/>
+        <path d="M 168.16 139.74 L 197.49 169.06 Q 202.79 174.37 198.57 180.57 A 88 88 0 0 1 96.54 210.19 Q 89.66 207.21 94.96 201.91 L 157.13 139.74 Q 162.65 134.22 168.16 139.74 Z" fill="#3B6FD4"/>
+        <path d="M 116.26 168.16 L 86.94 197.49 Q 81.63 202.79 75.43 198.57 A 88 88 0 0 1 45.81 96.54 Q 48.79 89.66 54.09 94.96 L 116.26 157.13 Q 121.78 162.65 116.26 168.16 Z" fill="#2E56A8"/>
+        <path d="M 87.84 116.26 L 58.51 86.94 Q 53.21 81.63 57.43 75.43 A 88 88 0 0 1 159.46 45.81 Q 166.34 48.79 161.04 54.09 L 98.87 116.26 Q 93.35 121.78 87.84 116.26 Z" fill="#8FBFFF"/>
+        <path d="M 128 99 Q 131.8 124.2 157 128 Q 131.8 131.8 128 157 Q 124.2 131.8 99 128 Q 124.2 124.2 128 99 Z" fill="#6EA8FF"/>
+      </svg>
+      智枢 <span class="en">ZHISHU</span>
+    </a>
+    <nav class="topnav" aria-label="页面导航">
+      <a href="#mechanism">产品机制</a><a href="#plugins">岗位插件</a><a href="#plugins">支持平台</a><a href="#plugins">规则进化</a>
+    </nav>
+    <div class="right">
+      <span class="ver">v2.3.1 / v2.2.0</span>
+      <a class="btn btn-primary" href="#plugins">下载</a>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <div class="kicker">独立于任何 AI 编程 IDE 的多项目产品</div>
+        <h1>规则装在项目里，<br /><span class="hl">插件与技能</span>装在你的工具里</h1>
+        <p class="lead">智枢运行在你的电脑上，统一管理多个项目各自的规则；岗位插件与 Skills 按需安装到 Codex、Antigravity 等工具的<strong>用户环境</strong>，一次安装即可在该工具的多个项目中调用。智枢本身不安装进 IDE。</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#plugins">下载桌面版</a>
+          <a class="btn btn-ghost" href="#mechanism">了解工作机制</a>
+        </div>
+        <div class="hero-meta">
+          <span>Apache-2.0</span><span>Node.js ≥ 22</span><span>Electron 44 · React 19</span>
+        </div>
+      </div>
+      <div class="terminal" role="img" aria-label="CLI 终端示例">
+        <div class="terminal-bar"><span class="tag">zhishu cli</span><span class="live">project lifecycle</span></div>
+        <div class="terminal-body">
+          <div><span class="p">$</span> <span class="c">zhishu detect /path/to/project</span></div>
+          <div class="o">typescript <span class="d">(high)</span> tsconfig.json — TypeScript 配置文件</div>
+          <div class="o">javascript <span class="d">(high)</span> package.json — Node.js manifest</div>
+          <div class="o">建议规则包 <span class="h">common typescript javascript project-docs/js-ts</span></div>
+          <hr class="ruleline" />
+          <div><span class="p">$</span> <span class="c">zhishu diff /path/to/project</span></div>
+          <div><span class="p">$</span> <span class="c">zhishu update /path/to/project --apply</span></div>
+          <hr class="ruleline" />
+          <div class="m">&lt;!-- agent-rule:start --&gt;</div>
+          <div class="d">## 智枢 受控区块 AGENTS.md</div>
+          <div class="m">&lt;!-- agent-rule:end --&gt;</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="stats">
+    <div class="wrap stats-grid" style="padding:0">
+      <div class="stat"><div class="n">20</div><div class="t">规则包</div><div class="s">rulepacks/ 实测</div></div>
+      <div class="stat"><div class="n">158</div><div class="t">规则文档</div><div class="s">唯一权威编辑源</div></div>
+      <div class="stat"><div class="n">6</div><div class="t">官方岗位插件</div><div class="s">六类岗位覆盖</div></div>
+      <div class="stat"><div class="n"><em>48</em></div><div class="t">Skills</div><div class="s">引用规则不复制正文</div></div>
+    </div>
+  </div>
+
+  <section id="plugins">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="sec-tag">Official Plugins</span>
+        <h2>六个官方岗位插件，共 48 个 Skills</h2>
+        <div class="sub">// 数据取自 plugins/*/plugin.json · 技能数 9+8+7+6+9+9 = 48</div>
+      </div>
+      <div class="plugins">
+        <article class="plugin"><div class="pt"><span class="picon">PM</span><span class="pcount"><b>9</b> SKILLS</span></div><h3>产品经理</h3><p>XR 与多端产品需求调研、结构图、PRD 编写与版本验收。</p><div class="pf">zhishu-product-pm</div></article>
+        <article class="plugin"><div class="pt"><span class="picon">UI</span><span class="pcount"><b>8</b> SKILLS</span></div><h3>UI 设计师</h3><p>2D 与 XR 空间界面状态梳理、线框布局、设计系统与走查交付。</p><div class="pf">zhishu-ui-design</div></article>
+        <article class="plugin"><div class="pt"><span class="picon">3D</span><span class="pcount"><b>7</b> SKILLS</span></div><h3>三维设计师</h3><p>XR 与实时 3D 模型重拓扑、贴图体检、导出校验与 Blender 批处理。</p><div class="pf">zhishu-3d-art</div></article>
+        <article class="plugin"><div class="pt"><span class="picon">TA</span><span class="pcount"><b>6</b> SKILLS</span></div><h3>技术美术（TA）</h3><p>Unity URP 与移动 XR 特效体检、Shader 审查、材质与性能剖析。</p><div class="pf">zhishu-ta-vfx</div></article>
+        <article class="plugin"><div class="pt"><span class="picon">UN</span><span class="pcount"><b>9</b> SKILLS</span></div><h3>Unity 开发工程师</h3><p>Unity 与 PICO/XR C# 规范审查、真机排障、发包检查与空间 UI。</p><div class="pf">zhishu-unity-dev</div></article>
+        <article class="plugin"><div class="pt"><span class="picon">FS</span><span class="pcount"><b>9</b> SKILLS</span></div><h3>全栈开发工程师</h3><p>JS/TS/Go/Java/Python 全栈代码审查、契约核对、架构图与规则进化。</p><div class="pf">zhishu-fullstack-dev</div></article>
+      </div>
+      <div class="gallery-note">风格样板 B · 深色高对比工程风：中性黑底、硬网格细线、等宽数字，无渐变与毛玻璃。<br /><a href="index.html">← 返回风格对比台</a></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,1425 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="智枢 PULSE 概念视觉：让项目规则、岗位插件与 Skills 真正流动起来。">
+  <title>智枢 ZhiShu · CONCEPT F / PULSE</title>
+  <style>
+    :root {
+      --night: #0e0913;
+      --night-soft: #17101e;
+      --panel: #1b1423;
+      --panel-raised: #241a2d;
+      --paper: #f5f2e9;
+      --muted: #bbb2c2;
+      --lime: #c9ff45;
+      --lime-soft: #e0ff9a;
+      --coral: #ff816b;
+      --purple: #b7a0ea;
+      --ink: #15100f;
+      --line: rgba(245, 242, 233, 0.16);
+      --gutter: clamp(1.25rem, 4.4vw, 4.5rem);
+      --display: Impact, Haettenschmidt, "Avenir Next Condensed", "Futura Condensed", sans-serif;
+      --body: "Avenir Next", Futura, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --chinese: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html {
+      scroll-behavior: smooth;
+      background: var(--night);
+      overflow-x: hidden;
+      overflow-x: clip;
+    }
+    body {
+      margin: 0;
+      min-width: 0;
+      color: var(--paper);
+      background:
+        radial-gradient(circle at 82% 8%, rgba(183, 160, 234, 0.09), transparent 27rem),
+        var(--night);
+      font-family: var(--body);
+      font-size: 16px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+      overflow-x: clip;
+    }
+    ::selection { color: var(--ink); background: var(--lime); }
+    a { color: inherit; text-decoration: none; }
+    button, a { -webkit-tap-highlight-color: transparent; }
+    img, svg { display: block; max-width: 100%; }
+    h1, h2, h3, p, figure, dl, dd { margin: 0; }
+    ol, ul { margin: 0; padding: 0; list-style: none; }
+    h1, h2, h3 { text-wrap: balance; }
+    p { text-wrap: pretty; }
+    .keep { white-space: nowrap; }
+    .num, dd, .role-count, .workspace-total, .metric-index {
+      font-variant-numeric: tabular-nums lining-nums;
+    }
+    :focus-visible {
+      outline: 3px solid var(--coral);
+      outline-offset: 5px;
+      border-radius: 4px;
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+    .skip-link {
+      position: fixed;
+      z-index: 100;
+      top: 1rem;
+      left: 1rem;
+      padding: 0.7rem 1rem;
+      color: var(--ink);
+      background: var(--lime);
+      font-weight: 800;
+      transform: translateY(-180%);
+    }
+    .skip-link:focus { transform: translateY(0); }
+
+    .site-header {
+      position: absolute;
+      z-index: 20;
+      inset: 0 0 auto;
+      padding: 1.5rem var(--gutter);
+    }
+    .nav {
+      width: min(100%, 1500px);
+      margin-inline: auto;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 2rem;
+    }
+    .brand { display: inline-flex; align-items: center; gap: 0.7rem; }
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 2.55rem;
+      aspect-ratio: 1;
+      border: 1px solid var(--lime);
+      border-radius: 50%;
+      color: var(--lime);
+      font-family: var(--chinese);
+      font-size: 1.25rem;
+      font-weight: 900;
+      line-height: 1;
+      box-shadow: inset 0 0 0 5px rgba(201, 255, 69, 0.06);
+    }
+    .brand-name {
+      font-family: var(--display);
+      font-size: 1.25rem;
+      line-height: 1;
+      letter-spacing: 0.09em;
+    }
+    .brand-name small {
+      display: block;
+      margin-top: 0.28rem;
+      color: var(--muted);
+      font-family: var(--chinese);
+      font-size: 0.6rem;
+      font-weight: 700;
+      letter-spacing: 0.32em;
+    }
+    .concept {
+      justify-self: center;
+      color: var(--muted);
+      font-family: var(--display);
+      font-size: 0.72rem;
+      letter-spacing: 0.13em;
+      white-space: nowrap;
+    }
+    .concept span { font-family: var(--chinese); letter-spacing: 0.06em; }
+    .nav-actions { display: flex; align-items: center; gap: 1.5rem; }
+    .nav-actions a {
+      position: relative;
+      padding-block: 0.35rem;
+      color: var(--muted);
+      font-size: 0.78rem;
+      font-weight: 700;
+      white-space: nowrap;
+      transition: color 220ms ease;
+    }
+    .nav-actions a::after {
+      content: "";
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      height: 1px;
+      background: var(--lime);
+      transform: scaleX(0);
+      transform-origin: right;
+      transition: transform 260ms ease;
+    }
+    .nav-actions a:hover { color: var(--lime); }
+    .nav-actions a:hover::after { transform: scaleX(1); transform-origin: left; }
+    .nav-actions .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      color: var(--paper);
+    }
+    .back-link svg { width: 1rem; }
+
+    .hero {
+      position: relative;
+      isolation: isolate;
+      min-height: max(780px, 100svh);
+      display: flex;
+      align-items: center;
+      overflow: hidden;
+      padding: 8.5rem var(--gutter) 4rem;
+      background:
+        radial-gradient(ellipse at 52% 43%, rgba(101, 64, 126, 0.2), transparent 47%),
+        radial-gradient(circle at 88% 62%, rgba(255, 129, 107, 0.07), transparent 24%),
+        linear-gradient(180deg, #100a16 0%, var(--night) 78%);
+    }
+    .hero::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: 0;
+      opacity: 0.28;
+      pointer-events: none;
+      background-image: repeating-linear-gradient(
+        0deg,
+        transparent 0,
+        transparent 5px,
+        rgba(255, 255, 255, 0.012) 6px
+      );
+    }
+    .hero::after {
+      content: "";
+      position: absolute;
+      right: -8rem;
+      bottom: -12rem;
+      width: 32rem;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: rgba(183, 160, 234, 0.08);
+      filter: blur(90px);
+      pointer-events: none;
+    }
+    .hero-inner {
+      position: relative;
+      z-index: 3;
+      width: min(100%, 1400px);
+      margin-inline: auto;
+    }
+    .eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      margin-bottom: clamp(1.5rem, 3vh, 2.6rem);
+      color: var(--lime);
+      font-family: var(--display);
+      font-size: 0.82rem;
+      letter-spacing: 0.2em;
+    }
+    .live-dot {
+      width: 0.55rem;
+      height: 0.55rem;
+      border-radius: 50%;
+      background: var(--coral);
+      box-shadow: 0 0 0 6px rgba(255, 129, 107, 0.1);
+      animation: dot-beat 2.4s ease-in-out infinite;
+    }
+    .hero-title { font-weight: 400; }
+    .title-line {
+      display: flex;
+      align-items: baseline;
+      width: 100%;
+      font-family: var(--display);
+      font-size: clamp(4rem, 15.2vw, 14.5rem);
+      font-weight: 400;
+      line-height: 0.76;
+      letter-spacing: -0.018em;
+      white-space: nowrap;
+    }
+    .title-line--one { justify-content: space-between; gap: 0.12em; }
+    .title-line--two {
+      position: relative;
+      width: max-content;
+      margin-top: 0.13em;
+      color: var(--lime);
+      letter-spacing: -0.025em;
+    }
+    .title-period { color: var(--coral); }
+    .outline { color: var(--lime); }
+    @supports (-webkit-text-stroke: 1px white) {
+      .outline {
+        color: transparent;
+        -webkit-text-stroke: 1.5px var(--lime);
+      }
+    }
+    .hero-cn {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 0.22em;
+      margin-top: clamp(1.4rem, 3.5vh, 2.8rem);
+      font-family: var(--chinese);
+      font-size: clamp(2.25rem, 5.35vw, 5.1rem);
+      font-weight: 900;
+      line-height: 1.08;
+      letter-spacing: -0.055em;
+    }
+    .hero-cn span { white-space: nowrap; }
+    .hero-cn span:last-child { color: var(--paper); }
+    .hero-bottom {
+      display: flex;
+      align-items: center;
+      gap: 2rem;
+      margin-top: clamp(2rem, 4.5vh, 3.8rem);
+    }
+    .hero-fact {
+      max-width: 47rem;
+      color: #d2cad7;
+      font-size: clamp(0.92rem, 1.25vw, 1.08rem);
+      line-height: 1.9;
+      letter-spacing: 0.015em;
+    }
+    .hero-fact span { display: block; }
+    .round-link {
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      width: 4.3rem;
+      aspect-ratio: 1;
+      border: 1px solid rgba(201, 255, 69, 0.55);
+      border-radius: 50%;
+      color: var(--lime);
+      background: rgba(14, 9, 19, 0.45);
+      transition: color 240ms ease, background-color 240ms ease, box-shadow 240ms ease;
+    }
+    .round-link svg { width: 1.4rem; }
+    .round-link:hover {
+      color: var(--ink);
+      background: var(--lime);
+      box-shadow: 0 0 0 8px rgba(201, 255, 69, 0.08);
+    }
+
+    .orbit {
+      position: absolute;
+      z-index: 1;
+      left: 50%;
+      top: 47%;
+      width: min(1250px, 108vw);
+      height: clamp(330px, 43vw, 610px);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    .orbit-ring {
+      position: absolute;
+      inset: 0;
+      border: 1px solid rgba(201, 255, 69, 0.3);
+      border-radius: 50%;
+      transform: rotate(-10deg);
+      animation: orbit-turn 58s linear infinite;
+    }
+    .orbit-ring::before {
+      content: "";
+      position: absolute;
+      inset: 9%;
+      border: 1px solid rgba(183, 160, 234, 0.14);
+      border-radius: inherit;
+    }
+    .orbit--inner {
+      z-index: 1;
+      top: 44%;
+      width: min(850px, 72vw);
+      height: clamp(230px, 29vw, 420px);
+    }
+    .orbit--inner .orbit-ring {
+      border-color: rgba(183, 160, 234, 0.32);
+      transform: rotate(24deg);
+      animation: orbit-turn-inner 44s linear infinite reverse;
+    }
+    .orbit--inner .orbit-ring::before { inset: 14%; }
+    .orbit--front {
+      z-index: 4;
+      top: 51%;
+      width: min(1440px, 120vw);
+      height: clamp(190px, 25vw, 350px);
+    }
+    .orbit--front .orbit-ring {
+      border-color: rgba(201, 255, 69, 0.26);
+      transform: rotate(-19deg);
+      animation: orbit-turn-front 66s linear infinite;
+      -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+      mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+    }
+    .orbit--front .orbit-ring::before { display: none; }
+    .node {
+      position: absolute;
+      display: block;
+      width: 0.85rem;
+      height: 0.85rem;
+      border: 2px solid var(--night);
+      border-radius: 50%;
+      background: var(--lime);
+      box-shadow: 0 0 0 5px rgba(201, 255, 69, 0.12), 0 0 24px rgba(201, 255, 69, 0.28);
+    }
+    .node--a { top: 11%; left: 20%; }
+    .node--b { right: 4%; top: 55%; background: var(--coral); box-shadow: 0 0 0 5px rgba(255, 129, 107, 0.1); }
+    .node--c { bottom: 4%; left: 44%; width: 0.65rem; height: 0.65rem; background: var(--purple); }
+    .orbit-label {
+      position: absolute;
+      top: 7%;
+      right: 19%;
+      padding: 0.15rem 0.55rem;
+      color: var(--purple);
+      background: var(--night);
+      font-family: var(--display);
+      font-size: 0.63rem;
+      letter-spacing: 0.22em;
+    }
+    .hero-core {
+      position: absolute;
+      z-index: 2;
+      top: 48%;
+      left: 74%;
+      display: grid;
+      place-items: center;
+      width: clamp(6.5rem, 11vw, 10rem);
+      aspect-ratio: 1;
+      border: 1px solid var(--lime);
+      border-radius: 50%;
+      color: var(--ink);
+      background: var(--lime);
+      box-shadow: 0 0 60px rgba(201, 255, 69, 0.13);
+      transform: translate(-50%, -50%) rotate(7deg);
+      pointer-events: none;
+    }
+    .hero-core::before, .hero-core::after {
+      content: "";
+      position: absolute;
+      inset: -0.8rem;
+      border: 1px solid rgba(201, 255, 69, 0.28);
+      border-radius: 50%;
+      animation: core-pulse 4.2s ease-out infinite;
+    }
+    .hero-core::after { animation-delay: 2.1s; }
+    .hero-core strong {
+      font-family: var(--chinese);
+      font-size: clamp(2.8rem, 5.2vw, 4.9rem);
+      font-weight: 900;
+      line-height: 1;
+      transform: rotate(-7deg);
+    }
+    .hero-core small {
+      position: absolute;
+      bottom: 12%;
+      font-family: var(--display);
+      font-size: 0.52rem;
+      letter-spacing: 0.25em;
+    }
+    .hero-side {
+      position: absolute;
+      z-index: 5;
+      right: calc(var(--gutter) * 0.55);
+      top: 50%;
+      color: rgba(245, 242, 233, 0.38);
+      font-family: var(--display);
+      font-size: 0.61rem;
+      letter-spacing: 0.25em;
+      writing-mode: vertical-rl;
+    }
+    .reveal { animation: beat-in 900ms cubic-bezier(0.2, 0.75, 0.2, 1) both; }
+    .delay-1 { animation-delay: 100ms; }
+    .delay-2 { animation-delay: 220ms; }
+    .delay-3 { animation-delay: 360ms; }
+    .delay-4 { animation-delay: 520ms; }
+
+    @keyframes beat-in {
+      0% { opacity: 0; transform: translateY(2.2rem) scale(0.985); }
+      62% { opacity: 1; transform: translateY(-0.18rem) scale(1.002); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes orbit-turn {
+      from { transform: rotate(-10deg); }
+      to { transform: rotate(350deg); }
+    }
+    @keyframes orbit-turn-inner {
+      from { transform: rotate(24deg); }
+      to { transform: rotate(384deg); }
+    }
+    @keyframes orbit-turn-front {
+      from { transform: rotate(-19deg); }
+      to { transform: rotate(341deg); }
+    }
+    @keyframes core-pulse {
+      0% { opacity: 0; transform: scale(0.9); }
+      22% { opacity: 0.65; }
+      100% { opacity: 0; transform: scale(1.35); }
+    }
+    @keyframes dot-beat {
+      0%, 100% { opacity: 0.55; box-shadow: 0 0 0 4px rgba(255, 129, 107, 0.08); }
+      50% { opacity: 1; box-shadow: 0 0 0 8px rgba(255, 129, 107, 0.12); }
+    }
+
+    .section-shell {
+      width: min(100%, 1500px);
+      margin-inline: auto;
+      padding-inline: var(--gutter);
+    }
+    .section-heading {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: end;
+      gap: 2rem;
+      margin-bottom: clamp(2.2rem, 5vw, 4.5rem);
+    }
+    .section-kicker {
+      margin-bottom: 0.85rem;
+      color: var(--lime);
+      font-family: var(--display);
+      font-size: 0.75rem;
+      letter-spacing: 0.2em;
+    }
+    .section-heading h2 {
+      font-family: var(--chinese);
+      font-size: clamp(2.1rem, 4.7vw, 4.8rem);
+      font-weight: 900;
+      line-height: 1.08;
+      letter-spacing: -0.055em;
+    }
+    .section-heading h2 span { color: var(--purple); white-space: nowrap; }
+    .section-note {
+      padding-bottom: 0.45rem;
+      color: var(--muted);
+      font-family: var(--display);
+      font-size: 0.75rem;
+      letter-spacing: 0.16em;
+      white-space: nowrap;
+    }
+
+    .product {
+      position: relative;
+      padding-block: clamp(6rem, 11vw, 10rem) clamp(5rem, 9vw, 8rem);
+      background:
+        radial-gradient(circle at 8% 55%, rgba(183, 160, 234, 0.08), transparent 28rem),
+        var(--night);
+    }
+    .product::before {
+      content: "01";
+      position: absolute;
+      top: 4rem;
+      right: var(--gutter);
+      color: rgba(183, 160, 234, 0.08);
+      font-family: var(--display);
+      font-size: clamp(8rem, 20vw, 20rem);
+      line-height: 1;
+      pointer-events: none;
+    }
+    .desktop-figure { position: relative; }
+    .desktop-window {
+      position: relative;
+      overflow: hidden;
+      border: 1px solid rgba(201, 255, 69, 0.25);
+      border-radius: 1.35rem;
+      background: var(--panel);
+      box-shadow: 0 2.5rem 7rem rgba(0, 0, 0, 0.4), 0 0 0 8px rgba(183, 160, 234, 0.025);
+    }
+    .window-chrome {
+      min-height: 3.5rem;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.8rem 1.3rem;
+      border-bottom: 1px solid rgba(245, 242, 233, 0.1);
+      background: #211828;
+    }
+    .window-dots { display: flex; gap: 0.45rem; }
+    .window-dots i {
+      width: 0.62rem;
+      height: 0.62rem;
+      border-radius: 50%;
+      background: var(--coral);
+    }
+    .window-dots i:nth-child(2) { background: var(--lime); }
+    .window-dots i:nth-child(3) { background: var(--purple); }
+    .window-title {
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      white-space: nowrap;
+    }
+    .window-mode {
+      justify-self: end;
+      color: var(--muted);
+      font-size: 0.65rem;
+      letter-spacing: 0.08em;
+      white-space: nowrap;
+    }
+    .window-body {
+      display: grid;
+      grid-template-columns: 12rem minmax(0, 1fr);
+      min-height: 37rem;
+    }
+    .console-sidebar {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 1.6rem 1rem 1.2rem;
+      color: var(--ink);
+      background: var(--lime);
+    }
+    .console-brand {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      padding-inline: 0.5rem;
+      font-weight: 900;
+    }
+    .console-brand-mark {
+      display: grid;
+      place-items: center;
+      width: 2rem;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      color: var(--lime);
+      background: var(--ink);
+      font-family: var(--chinese);
+      font-size: 0.95rem;
+    }
+    .console-brand span:last-child { font-size: 0.9rem; letter-spacing: 0.08em; }
+    .console-menu { display: grid; gap: 0.35rem; margin-top: 2.1rem; }
+    .console-menu li > span {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      min-height: 2.75rem;
+      padding: 0.65rem 0.75rem;
+      border-radius: 0.55rem;
+      font-size: 0.78rem;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .console-menu li > .active { color: var(--lime); background: var(--ink); }
+    .menu-index {
+      width: 1.15rem;
+      font-family: var(--display);
+      font-size: 0.62rem;
+      font-weight: 400;
+      letter-spacing: 0.04em;
+      opacity: 0.65;
+    }
+    .sidebar-foot {
+      margin-top: auto;
+      padding: 1rem 0.55rem 0;
+      border-top: 1px solid rgba(21, 16, 15, 0.22);
+    }
+    .sidebar-foot > span {
+      display: block;
+      margin-bottom: 0.6rem;
+      font-size: 0.62rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+    }
+    .sidebar-foot p { font-family: var(--display); font-size: 0.74rem; letter-spacing: 0.04em; }
+    .sidebar-foot p + p { margin-top: 0.2rem; }
+
+    .workspace {
+      min-width: 0;
+      padding: clamp(1.4rem, 3vw, 2.5rem);
+      background:
+        radial-gradient(circle at 100% 0, rgba(183, 160, 234, 0.08), transparent 22rem),
+        #141018;
+    }
+    .workspace-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 1rem;
+      padding-bottom: 1.7rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .workspace-eyebrow {
+      display: block;
+      margin-bottom: 0.3rem;
+      color: var(--purple);
+      font-family: var(--display);
+      font-size: 0.6rem;
+      letter-spacing: 0.17em;
+    }
+    .workspace-head h3 {
+      font-family: var(--chinese);
+      font-size: clamp(1.35rem, 2.5vw, 2rem);
+      font-weight: 900;
+      letter-spacing: -0.035em;
+    }
+    .workspace-total {
+      display: flex;
+      align-items: baseline;
+      gap: 0.45rem;
+      color: var(--lime);
+      font-family: var(--display);
+      letter-spacing: 0.08em;
+    }
+    .workspace-total strong { font-size: 2.6rem; font-weight: 400; line-height: 1; }
+    .workspace-total span { font-size: 0.68rem; }
+    .workspace-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 13.5rem;
+      gap: clamp(1.4rem, 3vw, 2.5rem);
+      padding-top: 1.5rem;
+    }
+    .role-table { min-width: 0; }
+    .table-labels, .console-role {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 5.3rem 5rem;
+      align-items: center;
+      gap: 0.8rem;
+    }
+    .table-labels {
+      padding: 0 0.8rem 0.65rem;
+      color: var(--muted);
+      font-size: 0.6rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+    .table-labels span:nth-child(n+2) { text-align: right; }
+    .console-role-list { border-top: 1px solid var(--line); }
+    .console-role {
+      min-height: 4.35rem;
+      padding: 0.65rem 0.8rem;
+      border-bottom: 1px solid var(--line);
+      transition: background-color 200ms ease;
+    }
+    .console-role:hover { background: rgba(201, 255, 69, 0.045); }
+    .console-role-name {
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      font-size: 0.8rem;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .role-dot {
+      flex: 0 0 auto;
+      width: 0.38rem;
+      height: 0.38rem;
+      border-radius: 50%;
+      background: var(--lime);
+      box-shadow: 0 0 0 4px rgba(201, 255, 69, 0.08);
+    }
+    .console-role:nth-child(3n+2) .role-dot { background: var(--purple); }
+    .console-role:nth-child(3n) .role-dot { background: var(--coral); }
+    .console-count { justify-self: end; color: var(--paper); font-size: 0.66rem; white-space: nowrap; }
+    .console-count strong {
+      margin-right: 0.2rem;
+      color: var(--lime);
+      font-family: var(--display);
+      font-size: 1.35rem;
+      font-weight: 400;
+    }
+    .asset-type {
+      justify-self: end;
+      padding: 0.24rem 0.45rem;
+      border: 1px solid rgba(183, 160, 234, 0.24);
+      border-radius: 999px;
+      color: var(--purple);
+      font-size: 0.56rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .environment {
+      min-width: 0;
+      padding-left: 1.4rem;
+      border-left: 1px solid var(--line);
+    }
+    .environment-label {
+      color: var(--muted);
+      font-size: 0.62rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+    .environment h4 {
+      margin: 0.2rem 0 1.2rem;
+      font-family: var(--chinese);
+      font-size: 1.1rem;
+      font-weight: 900;
+    }
+    .tool-row {
+      position: relative;
+      padding: 0.85rem 0 0.85rem 1.1rem;
+      border-top: 1px solid var(--line);
+    }
+    .tool-row::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 1.28rem;
+      width: 0.38rem;
+      height: 0.38rem;
+      border-radius: 50%;
+      background: var(--lime);
+    }
+    .tool-row strong { display: block; font-family: var(--display); font-size: 0.9rem; letter-spacing: 0.04em; }
+    .tool-row span { color: var(--muted); font-size: 0.62rem; }
+    .project-rule-field {
+      margin-top: 1.4rem;
+      padding: 0.9rem;
+      border-radius: 0.65rem;
+      color: var(--ink);
+      background: var(--purple);
+    }
+    .project-rule-field span { display: block; font-size: 0.58rem; font-weight: 800; }
+    .project-rule-field strong {
+      display: block;
+      margin-top: 0.25rem;
+      font-size: 0.72rem;
+      line-height: 1.5;
+    }
+    .desktop-figure figcaption {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.85rem 0.25rem 0;
+      color: var(--muted);
+      font-size: 0.63rem;
+      letter-spacing: 0.08em;
+    }
+    .desktop-figure figcaption span:last-child { font-family: var(--display); letter-spacing: 0.14em; }
+
+    .metrics {
+      position: relative;
+      overflow: hidden;
+      padding: clamp(2rem, 4vw, 3.5rem) var(--gutter) clamp(2.8rem, 5vw, 4.5rem);
+      color: var(--ink);
+      background: var(--lime);
+    }
+    .metrics::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(115deg, transparent 0 42px, rgba(21, 16, 15, 0.035) 43px 44px);
+    }
+    .metrics-inner { position: relative; z-index: 1; width: min(100%, 1400px); margin-inline: auto; }
+    .metrics-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      padding-bottom: 1.5rem;
+      border-bottom: 1px solid rgba(21, 16, 15, 0.35);
+      font-family: var(--display);
+      font-size: 0.72rem;
+      letter-spacing: 0.17em;
+    }
+    .metrics-head p:last-child { font-family: var(--chinese); font-weight: 800; letter-spacing: 0.08em; }
+    .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .metric {
+      position: relative;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      padding: clamp(1.6rem, 3vw, 2.8rem) clamp(0.8rem, 2.2vw, 2rem) 0;
+      border-left: 1px solid rgba(21, 16, 15, 0.26);
+    }
+    .metric:first-child { padding-left: 0; border-left: 0; }
+    .metric dd {
+      order: 0;
+      font-family: var(--display);
+      font-size: clamp(5rem, 10.7vw, 10.5rem);
+      font-weight: 400;
+      line-height: 0.82;
+      letter-spacing: -0.035em;
+      white-space: nowrap;
+    }
+    .metric dt { order: 1; display: flex; align-items: baseline; gap: 0.6rem; margin-top: 1.1rem; }
+    .metric dt span { font-family: var(--chinese); font-size: 0.92rem; font-weight: 900; white-space: nowrap; }
+    .metric dt small { font-family: var(--display); font-size: 0.57rem; letter-spacing: 0.12em; }
+    .metric-index {
+      position: absolute;
+      top: 1rem;
+      right: 1rem;
+      font-family: var(--display);
+      font-size: 0.58rem;
+      letter-spacing: 0.08em;
+      opacity: 0.6;
+    }
+    .beat-bars { order: 2; display: flex; align-items: flex-end; gap: 4px; height: 1.25rem; margin-top: 1.2rem; }
+    .beat-bars i { width: 3px; height: 100%; background: var(--ink); transform-origin: bottom; animation: bar-beat 2.2s ease-in-out infinite; }
+    .beat-bars i:nth-child(2) { animation-delay: -0.7s; }
+    .beat-bars i:nth-child(3) { animation-delay: -1.4s; }
+    .beat-bars i:nth-child(4) { animation-delay: -0.3s; }
+    .beat-bars i:nth-child(5) { animation-delay: -1s; }
+    @keyframes bar-beat {
+      0%, 100% { transform: scaleY(0.25); opacity: 0.45; }
+      50% { transform: scaleY(1); opacity: 1; }
+    }
+
+    .roles {
+      position: relative;
+      padding-block: clamp(6rem, 11vw, 10rem);
+      background:
+        radial-gradient(circle at 95% 25%, rgba(255, 129, 107, 0.055), transparent 24rem),
+        var(--night);
+    }
+    .role-lanes { border-bottom: 1px solid var(--line); }
+    .role-lanes > li { border-top: 1px solid var(--line); }
+    .role-row {
+      position: relative;
+      display: grid;
+      grid-template-columns: 6.5rem minmax(0, 1fr) auto 3rem;
+      align-items: center;
+      gap: clamp(1rem, 3vw, 3rem);
+      min-height: 9rem;
+      padding: 1.3rem clamp(0.5rem, 1.6vw, 1.5rem);
+      transition: color 260ms ease, background-color 260ms ease, box-shadow 260ms ease;
+    }
+    .role-row:hover { color: var(--ink); background: var(--lime); box-shadow: inset 0 0 0 1px var(--lime); }
+    .role-index {
+      font-family: var(--display);
+      font-size: clamp(3.8rem, 6vw, 6rem);
+      line-height: 0.8;
+      color: var(--purple);
+      transition: color 260ms ease;
+    }
+    .role-lanes > li:nth-child(3n+2) .role-index { color: var(--coral); }
+    .role-lanes > li:nth-child(3n) .role-index { color: var(--lime); }
+    .role-row:hover .role-index { color: var(--ink); }
+    .role-name { min-width: 0; }
+    .role-name h3 {
+      font-family: var(--chinese);
+      font-size: clamp(1.8rem, 3.8vw, 3.9rem);
+      font-weight: 900;
+      line-height: 1.08;
+      letter-spacing: -0.045em;
+      white-space: nowrap;
+    }
+    .role-en {
+      margin-top: 0.45rem;
+      color: var(--muted);
+      font-family: var(--display);
+      font-size: 0.65rem;
+      letter-spacing: 0.18em;
+      transition: color 260ms ease;
+    }
+    .role-row:hover .role-en { color: rgba(21, 16, 15, 0.68); }
+    .role-count { display: flex; align-items: baseline; gap: 0.55rem; white-space: nowrap; }
+    .role-count strong {
+      font-family: var(--display);
+      font-size: clamp(2.4rem, 4vw, 4rem);
+      font-weight: 400;
+      line-height: 1;
+    }
+    .role-count span { font-family: var(--display); font-size: 0.64rem; letter-spacing: 0.15em; }
+    .role-signal { display: flex; align-items: center; justify-content: flex-end; gap: 4px; height: 2rem; }
+    .role-signal i {
+      width: 3px;
+      height: 100%;
+      background: var(--lime);
+      transform-origin: center;
+      animation: signal-wave 2.8s ease-in-out infinite;
+    }
+    .role-signal i:nth-child(2) { animation-delay: -0.9s; }
+    .role-signal i:nth-child(3) { animation-delay: -1.8s; }
+    .role-lanes > li:nth-child(even) .role-signal i { background: var(--purple); animation-delay: -1.3s; }
+    .role-lanes > li:nth-child(even) .role-signal i:nth-child(2) { animation-delay: -2.2s; }
+    .role-lanes > li:nth-child(even) .role-signal i:nth-child(3) { animation-delay: -0.4s; }
+    .role-row:hover .role-signal i { background: var(--ink); }
+    @keyframes signal-wave {
+      0%, 100% { transform: scaleY(0.3); opacity: 0.5; }
+      50% { transform: scaleY(1); opacity: 1; }
+    }
+
+    .cta {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      padding: clamp(6rem, 12vw, 11rem) var(--gutter);
+      text-align: center;
+      background:
+        radial-gradient(circle at 50% 50%, rgba(183, 160, 234, 0.14), transparent 34rem),
+        #120c18;
+    }
+    .cta::before, .cta::after {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      left: 50%;
+      top: 50%;
+      width: min(76vw, 66rem);
+      aspect-ratio: 2.8;
+      border: 1px solid rgba(201, 255, 69, 0.18);
+      border-radius: 50%;
+      transform: translate(-50%, -50%) rotate(-9deg);
+    }
+    .cta::after {
+      width: min(58vw, 48rem);
+      border-color: rgba(183, 160, 234, 0.2);
+      transform: translate(-50%, -50%) rotate(18deg);
+    }
+    .cta-kicker { color: var(--coral); font-family: var(--display); font-size: 0.74rem; letter-spacing: 0.24em; }
+    .cta h2 {
+      margin-top: 1.4rem;
+      font-family: var(--chinese);
+      font-size: clamp(3.4rem, 8.4vw, 8.4rem);
+      font-weight: 900;
+      line-height: 1.03;
+      letter-spacing: -0.07em;
+    }
+    .cta h2 span { display: block; color: var(--lime); white-space: nowrap; }
+    .cta-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+      min-width: 11rem;
+      min-height: 3.8rem;
+      margin-top: clamp(2rem, 4vw, 3.5rem);
+      padding: 0.9rem 1.5rem;
+      border: 1px solid var(--lime);
+      border-radius: 999px;
+      color: var(--ink);
+      background: var(--lime);
+      font-size: 0.9rem;
+      font-weight: 900;
+      transition: color 240ms ease, background-color 240ms ease, box-shadow 240ms ease;
+    }
+    .cta-link svg { width: 1.2rem; }
+    .cta-link:hover { color: var(--lime); background: transparent; box-shadow: 0 0 0 8px rgba(201, 255, 69, 0.06); }
+    .site-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding: 1.6rem var(--gutter);
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      background: var(--night);
+      font-size: 0.65rem;
+      letter-spacing: 0.08em;
+    }
+    .site-footer strong { color: var(--paper); font-family: var(--display); font-weight: 400; letter-spacing: 0.15em; }
+    .site-footer a { transition: color 200ms ease; }
+    .site-footer a:hover { color: var(--lime); }
+
+    @media (max-width: 960px) {
+      .nav { grid-template-columns: auto 1fr; }
+      .concept { display: none; }
+      .hero { min-height: max(760px, 100svh); }
+      .hero-core { left: 77%; }
+      .hero-side { display: none; }
+      .section-heading { gap: 1.25rem; }
+      .window-body { grid-template-columns: 10.5rem minmax(0, 1fr); }
+      .console-sidebar { padding-inline: 0.75rem; }
+      .console-menu li > span { padding-inline: 0.55rem; font-size: 0.72rem; }
+      .workspace-layout { grid-template-columns: minmax(0, 1fr); }
+      .environment { display: none; }
+      .role-row { grid-template-columns: 5rem minmax(0, 1fr) auto 2rem; gap: 1.2rem; }
+      .role-name h3 { font-size: clamp(1.65rem, 4.5vw, 2.8rem); }
+      .metric dt { align-items: flex-start; flex-direction: column; gap: 0.15rem; }
+    }
+
+    @media (max-width: 600px) {
+      :root { --gutter: 1.1rem; }
+      .site-header { padding-top: 1rem; }
+      .nav { gap: 0.75rem; }
+      .brand-mark { width: 2.15rem; font-size: 1rem; }
+      .brand-name { font-size: 1.05rem; }
+      .brand-name small { font-size: 0.52rem; }
+      .nav-actions { justify-self: end; }
+      .nav-actions > a:first-child { display: none; }
+      .nav-actions .back-link { font-size: 0.68rem; }
+      .hero {
+        min-height: max(740px, 100svh);
+        padding-top: 7rem;
+        padding-bottom: 2.8rem;
+      }
+      .eyebrow { margin-bottom: 2rem; font-size: 0.68rem; }
+      .title-line { font-size: 16.5vw; line-height: 0.8; }
+      .title-line--one { justify-content: flex-start; }
+      .title-line--two { margin-top: 0.18em; }
+      .outline { -webkit-text-stroke-width: 1px; }
+      .hero-cn {
+        flex-direction: column;
+        gap: 0.12em;
+        margin-top: 1.7rem;
+        font-size: clamp(2rem, 9vw, 3rem);
+        letter-spacing: -0.06em;
+      }
+      .hero-bottom { align-items: flex-end; gap: 1rem; margin-top: 2rem; }
+      .hero-fact { font-size: 0.82rem; line-height: 1.85; }
+      .round-link { width: 3.1rem; }
+      .round-link svg { width: 1.1rem; }
+      .orbit { top: 42%; width: 150vw; height: 330px; }
+      .orbit--inner { top: 39%; width: 105vw; height: 230px; }
+      .orbit--front { top: 47%; width: 170vw; height: 200px; }
+      .hero-core { top: 48%; left: 84%; width: 5.2rem; }
+      .hero-core strong { font-size: 2.5rem; }
+      .hero-core small { font-size: 0.4rem; }
+      .node { width: 0.65rem; height: 0.65rem; }
+      .orbit-label { display: none; }
+
+      .section-heading { grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+      .section-heading h2 { font-size: clamp(2rem, 10vw, 3rem); }
+      .section-note { padding: 0; font-size: 0.63rem; }
+      .product { padding-block: 5rem 4.5rem; }
+      .product::before { display: none; }
+      .desktop-window { border-radius: 1rem; }
+      .window-chrome { grid-template-columns: auto 1fr; min-height: 3rem; padding: 0.7rem 0.9rem; }
+      .window-title { justify-self: end; font-size: 0.63rem; }
+      .window-mode { display: none; }
+      .window-body { display: block; min-height: 0; }
+      .console-sidebar { padding: 1rem; }
+      .console-brand { padding-inline: 0.2rem; }
+      .console-menu { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.35rem; margin-top: 1rem; }
+      .console-menu li > span { justify-content: center; min-height: 2.4rem; padding: 0.5rem 0.25rem; font-size: 0.66rem; }
+      .menu-index, .sidebar-foot { display: none; }
+      .workspace { padding: 1.15rem; }
+      .workspace-head { padding-bottom: 1.1rem; }
+      .workspace-head h3 { font-size: 1.35rem; }
+      .workspace-total strong { font-size: 2rem; }
+      .workspace-total span { font-size: 0.55rem; }
+      .workspace-layout { padding-top: 1rem; }
+      .table-labels, .console-role { grid-template-columns: minmax(0, 1fr) 4.3rem; gap: 0.5rem; }
+      .table-labels { padding-inline: 0.35rem; }
+      .table-labels span:last-child, .asset-type { display: none; }
+      .console-role { min-height: 3.85rem; padding-inline: 0.35rem; }
+      .console-role-name { gap: 0.45rem; font-size: 0.69rem; }
+      .console-count strong { font-size: 1.2rem; }
+      .console-count { font-size: 0.56rem; }
+      .desktop-figure figcaption { font-size: 0.56rem; }
+      .desktop-figure figcaption span:last-child { display: none; }
+
+      .metrics { padding-top: 1.5rem; }
+      .metrics-head { font-size: 0.57rem; letter-spacing: 0.1em; }
+      .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .metric { padding: 1.6rem 0.75rem 0; }
+      .metric:nth-child(odd) { padding-left: 0; }
+      .metric:nth-child(even) { padding-right: 0; }
+      .metric:nth-child(3) { border-left: 0; }
+      .metric:nth-child(n+3) { margin-top: 1.7rem; padding-top: 1.7rem; border-top: 1px solid rgba(21, 16, 15, 0.28); }
+      .metric dd { font-size: clamp(4.5rem, 24vw, 7rem); }
+      .metric dt { margin-top: 0.85rem; }
+      .metric dt span { font-size: 0.78rem; }
+      .metric-index { top: 0.7rem; right: 0.5rem; }
+      .beat-bars { margin-top: 0.85rem; }
+
+      .roles { padding-block: 5rem; }
+      .role-row {
+        grid-template-columns: 2.8rem minmax(0, 1fr) 1.5rem;
+        gap: 0.8rem;
+        min-height: 0;
+        padding: 1.35rem 0.35rem;
+      }
+      .role-index { grid-row: 1 / span 2; align-self: start; padding-top: 0.25rem; font-size: 3rem; }
+      .role-name { grid-column: 2; }
+      .role-name h3 { font-size: clamp(1.45rem, 6.8vw, 2rem); }
+      .role-en { font-size: 0.52rem; letter-spacing: 0.12em; }
+      .role-count { grid-column: 2; justify-self: start; margin-top: 0.3rem; }
+      .role-count strong { font-size: 1.9rem; }
+      .role-count span { font-size: 0.52rem; }
+      .role-signal { grid-column: 3; grid-row: 1 / span 2; align-self: center; gap: 3px; }
+      .role-signal i { width: 2px; }
+
+      .cta { padding-block: 6rem; }
+      .cta::before { width: 150vw; }
+      .cta::after { width: 110vw; }
+      .cta h2 { font-size: clamp(3.2rem, 15vw, 5rem); }
+      .cta-link { min-height: 3.4rem; margin-top: 2.2rem; }
+      .site-footer { align-items: flex-start; flex-direction: column; gap: 0.45rem; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+      }
+      .nav-actions a:hover::after { transform: scaleX(0); }
+    }
+
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="site-header">
+    <nav class="nav" aria-label="主导航">
+      <div class="brand" aria-label="智枢 ZhiShu">
+        <span class="brand-mark" aria-hidden="true">枢</span>
+        <span class="brand-name">ZHISHU<small>智枢</small></span>
+      </div>
+      <p class="concept">CONCEPT F / PULSE <span>· 风格探索，不代表正式采用</span></p>
+      <div class="nav-actions">
+        <a href="#product">产品界面</a>
+        <a class="back-link" href="./index.html">
+          返回风格对比
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">
+            <path d="M15 10H4M8.5 4.5 3 10l5.5 5.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="orbit" aria-hidden="true">
+        <div class="orbit-ring">
+          <i class="node node--a"></i>
+          <i class="node node--b"></i>
+          <i class="node node--c"></i>
+          <span class="orbit-label">RULE FLOW / 001</span>
+        </div>
+      </div>
+      <div class="orbit orbit--inner" aria-hidden="true">
+        <div class="orbit-ring">
+          <i class="node node--a"></i>
+          <i class="node node--c"></i>
+        </div>
+      </div>
+      <div class="hero-core" aria-hidden="true">
+        <strong>枢</strong>
+        <small>FLOW CORE</small>
+      </div>
+      <div class="orbit orbit--front" aria-hidden="true">
+        <div class="orbit-ring"></div>
+      </div>
+
+      <div class="hero-inner">
+        <p class="eyebrow reveal"><span class="live-dot" aria-hidden="true"></span>RULES IN MOTION / 规则开始流动</p>
+        <h1 class="hero-title" id="hero-title">
+          <span class="title-line title-line--one reveal delay-1">
+            <span>MAKE</span><span class="outline">RULES</span>
+          </span>
+          <span class="title-line title-line--two reveal delay-2">MOVE<span class="title-period">.</span></span>
+          <span class="hero-cn reveal delay-3"><span>让规则，</span><span>真正跑起来。</span></span>
+        </h1>
+        <div class="hero-bottom reveal delay-4">
+          <p class="hero-fact">
+            智枢是一套独立于 IDE 的多项目规则与 AI 能力管理产品。
+            <span>项目规则跟随项目，插件与 Skills 安装到你使用的 AI 工具。</span>
+          </p>
+          <a class="round-link" href="#product" aria-label="查看智枢桌面端界面">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+              <path d="M12 4v15M5.5 12.5 12 19l6.5-6.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </a>
+        </div>
+      </div>
+      <span class="hero-side" aria-hidden="true">PROJECT RULES × PLUGINS × SKILLS</span>
+    </section>
+
+    <section class="product" id="product" aria-labelledby="product-title">
+      <div class="section-shell">
+        <header class="section-heading">
+          <div>
+            <p class="section-kicker">01 / THE RHYTHM DESK</p>
+            <h2 id="product-title">把能力，<span>调到同一拍。</span></h2>
+          </div>
+          <p class="section-note">DESKTOP / CONCEPT VIEW</p>
+        </header>
+
+        <figure class="desktop-figure">
+          <div class="desktop-window">
+            <div class="window-chrome">
+              <div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+              <p class="window-title">智枢 / 插件与技能</p>
+              <span class="window-mode">桌面端 · 概念预览</span>
+            </div>
+            <div class="window-body">
+              <aside class="console-sidebar" aria-label="智枢桌面端导航示意">
+                <div class="console-brand">
+                  <span class="console-brand-mark" aria-hidden="true">枢</span>
+                  <span>智枢 ZHISHU</span>
+                </div>
+                <ol class="console-menu">
+                  <li><span><span class="menu-index">01</span>我的项目</span></li>
+                  <li><span><span class="menu-index">02</span>项目规则</span></li>
+                  <li><span class="active"><span class="menu-index">03</span>插件与技能</span></li>
+                  <li><span><span class="menu-index">04</span>AI 工具</span></li>
+                  <li><span><span class="menu-index">05</span>来源管理</span></li>
+                  <li><span><span class="menu-index">06</span>规则进化</span></li>
+                </ol>
+                <div class="sidebar-foot">
+                  <span>安装到用户环境</span>
+                  <p>CODEX</p>
+                  <p>TRAEWORK</p>
+                </div>
+              </aside>
+
+              <div class="workspace">
+                <header class="workspace-head">
+                  <div>
+                    <span class="workspace-eyebrow">CAPABILITY LIBRARY</span>
+                    <h3>插件与技能</h3>
+                  </div>
+                  <p class="workspace-total"><strong>48</strong><span>SKILLS</span></p>
+                </header>
+                <div class="workspace-layout">
+                  <div class="role-table">
+                    <div class="table-labels" aria-hidden="true">
+                      <span>岗位插件</span><span>技能数</span><span>类型</span>
+                    </div>
+                    <ol class="console-role-list">
+                      <li class="console-role">
+                        <span class="console-role-name"><i class="role-dot" aria-hidden="true"></i>产品经理</span>
+                        <span class="console-count"><strong>9</strong>Skills</span><span class="asset-type">岗位插件</span>
+                      </li>
+                      <li class="console-role">
+                        <span class="console-role-name"><i class="role-dot" aria-hidden="true"></i>UI 设计师</span>
+                        <span class="console-count"><strong>8</strong>Skills</span><span class="asset-type">岗位插件</span>
+                      </li>
+                      <li class="console-role">
+                        <span class="console-role-name"><i class="role-dot" aria-hidden="true"></i>三维设计师</span>
+                        <span class="console-count"><strong>7</strong>Skills</span><span class="asset-type">岗位插件</span>
+                      </li>
+                      <li class="console-role">
+                        <span class="console-role-name"><i class="role-dot" aria-hidden="true"></i>技术美术 TA</span>
+                        <span class="console-count"><strong>6</strong>Skills</span><span class="asset-type">岗位插件</span>
+                      </li>
+                      <li class="console-role">
+                        <span class="console-role-name"><i class="role-dot" aria-hidden="true"></i>Unity 开发工程师</span>
+                        <span class="console-count"><strong>9</strong>Skills</span><span class="asset-type">岗位插件</span>
+                      </li>
+                      <li class="console-role">
+                        <span class="console-role-name"><i class="role-dot" aria-hidden="true"></i>全栈开发工程师</span>
+                        <span class="console-count"><strong>9</strong>Skills</span><span class="asset-type">岗位插件</span>
+                      </li>
+                    </ol>
+                  </div>
+                  <aside class="environment">
+                    <span class="environment-label">INSTALL TARGET</span>
+                    <h4>用户环境</h4>
+                    <div class="tool-row"><strong>Codex</strong><span>AI 工具</span></div>
+                    <div class="tool-row"><strong>TraeWork</strong><span>AI 工具</span></div>
+                    <div class="project-rule-field">
+                      <span>项目规则</span>
+                      <strong>跟随项目分别管理</strong>
+                    </div>
+                  </aside>
+                </div>
+              </div>
+            </div>
+          </div>
+          <figcaption><span>智枢桌面端 · 界面概念示意</span><span>RULES / PLUGINS / SKILLS</span></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="metrics" aria-labelledby="metrics-title">
+      <div class="metrics-inner">
+        <h2 class="sr-only" id="metrics-title">产品资产数据</h2>
+        <div class="metrics-head"><p>ASSET FREQUENCY</p><p>产品资产 / 当前规模</p></div>
+        <dl class="metric-grid">
+          <div class="metric">
+            <dt><span class="metric-index" aria-hidden="true">01</span><span>规则包</span><small>RULEPACKS</small></dt>
+            <dd><span>20</span><span class="beat-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></dd>
+          </div>
+          <div class="metric">
+            <dt><span class="metric-index" aria-hidden="true">02</span><span>规则文档</span><small>DOCUMENTS</small></dt>
+            <dd><span>158</span><span class="beat-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></dd>
+          </div>
+          <div class="metric">
+            <dt><span class="metric-index" aria-hidden="true">03</span><span>岗位插件</span><small>ROLE PLUGINS</small></dt>
+            <dd><span>6</span><span class="beat-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></dd>
+          </div>
+          <div class="metric">
+            <dt><span class="metric-index" aria-hidden="true">04</span><span>Skills</span><small>SKILLS</small></dt>
+            <dd><span>48</span><span class="beat-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="roles" aria-labelledby="roles-title">
+      <div class="section-shell">
+        <header class="section-heading">
+          <div>
+            <p class="section-kicker">02 / ROLE FREQUENCIES</p>
+            <h2 id="roles-title">六种岗位，<span>各自有声。</span></h2>
+          </div>
+          <p class="section-note">6 ROLE PLUGINS / 48 SKILLS</p>
+        </header>
+        <ol class="role-lanes">
+          <li>
+            <div class="role-row">
+              <span class="role-index">01</span>
+              <div class="role-name"><h3>产品经理</h3><p class="role-en">PRODUCT MANAGER</p></div>
+              <p class="role-count"><strong>9</strong><span>SKILLS</span></p>
+              <span class="role-signal" aria-hidden="true"><i></i><i></i><i></i></span>
+            </div>
+          </li>
+          <li>
+            <div class="role-row">
+              <span class="role-index">02</span>
+              <div class="role-name"><h3>UI 设计师</h3><p class="role-en">UI DESIGNER</p></div>
+              <p class="role-count"><strong>8</strong><span>SKILLS</span></p>
+              <span class="role-signal" aria-hidden="true"><i></i><i></i><i></i></span>
+            </div>
+          </li>
+          <li>
+            <div class="role-row">
+              <span class="role-index">03</span>
+              <div class="role-name"><h3>三维设计师</h3><p class="role-en">3D DESIGNER</p></div>
+              <p class="role-count"><strong>7</strong><span>SKILLS</span></p>
+              <span class="role-signal" aria-hidden="true"><i></i><i></i><i></i></span>
+            </div>
+          </li>
+          <li>
+            <div class="role-row">
+              <span class="role-index">04</span>
+              <div class="role-name"><h3>技术美术 TA</h3><p class="role-en">TECHNICAL ARTIST</p></div>
+              <p class="role-count"><strong>6</strong><span>SKILLS</span></p>
+              <span class="role-signal" aria-hidden="true"><i></i><i></i><i></i></span>
+            </div>
+          </li>
+          <li>
+            <div class="role-row">
+              <span class="role-index">05</span>
+              <div class="role-name"><h3>Unity 开发工程师</h3><p class="role-en">UNITY ENGINEER</p></div>
+              <p class="role-count"><strong>9</strong><span>SKILLS</span></p>
+              <span class="role-signal" aria-hidden="true"><i></i><i></i><i></i></span>
+            </div>
+          </li>
+          <li>
+            <div class="role-row">
+              <span class="role-index">06</span>
+              <div class="role-name"><h3>全栈开发工程师</h3><p class="role-en">FULL-STACK ENGINEER</p></div>
+              <p class="role-count"><strong>9</strong><span>SKILLS</span></p>
+              <span class="role-signal" aria-hidden="true"><i></i><i></i><i></i></span>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="cta" aria-labelledby="cta-title">
+      <p class="cta-kicker">READY TO MOVE?</p>
+      <h2 id="cta-title">让规则，<span>开始流动。</span></h2>
+      <a class="cta-link" href="#roles-title">
+        查看全部插件
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+          <path d="M4 12h15M12.5 5.5 19 12l-6.5 6.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </a>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <strong>ZHISHU / 智枢</strong>
+    <span>CONCEPT F / PULSE · 风格探索，不代表正式采用</span>
+    <a href="./index.html">返回风格对比</a>
+  </footer>
+</body>
+</html>

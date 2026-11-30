@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="智枢 ZhiShu：独立于 IDE 的多项目规则与 AI 能力管理产品。JADE 青玉概念视觉样板。">
+  <meta name="theme-color" content="#f5f1e8">
+  <meta name="color-scheme" content="light">
+  <title>智枢 ZhiShu · E / JADE 青玉</title>
+  <style>
+    :root {
+      --paper: #f5f1e8;
+      --paper-deep: #ebe5d9;
+      --surface: #fbf9f3;
+      --ink: #173c34;
+      --ink-soft: #596d64;
+      --jade: #185044;
+      --jade-deep: #103c33;
+      --jade-night: #092d27;
+      --jade-mist: #b9cdbf;
+      --amber: #b38443;
+      --amber-light: #d0a968;
+      --line: rgba(20, 62, 52, 0.18);
+      --line-dark: rgba(230, 238, 225, 0.18);
+      --serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+      --sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+      --shell: 1360px;
+      --gutter: clamp(24px, 4.6vw, 72px);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      min-width: 280px;
+      overflow-x: hidden;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 16px;
+      line-height: 1.7;
+      line-break: strict;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+    body, p { overflow-wrap: break-word; }
+    a { color: inherit; text-decoration: none; }
+    svg { display: block; max-width: 100%; }
+    h1, h2, h3, p, dl, dd, ol, ul, figure { margin: 0; }
+    ol, ul { padding: 0; list-style: none; }
+    h1, h2, h3 { text-wrap: balance; }
+    p { text-wrap: pretty; }
+    ::selection { background: #ced9ca; color: var(--jade-night); }
+    :focus-visible {
+      outline: 2px solid var(--amber);
+      outline-offset: 5px;
+      border-radius: 2px;
+    }
+    .shell {
+      width: min(var(--shell), calc(100% - (var(--gutter) * 2)));
+      margin-inline: auto;
+    }
+    .numeric { font-variant-numeric: tabular-nums lining-nums; }
+    .micro {
+      font-size: 10px;
+      font-weight: 500;
+      line-height: 1.5;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+    .skip-link {
+      position: fixed;
+      z-index: 100;
+      top: 12px;
+      left: 12px;
+      padding: 10px 16px;
+      background: var(--jade-night);
+      color: var(--paper);
+      transform: translateY(-180%);
+    }
+    .skip-link:focus { transform: translateY(0); }
+
+    /* 顶部导航 */
+    .site-header { border-bottom: 1px solid var(--line); }
+    .nav {
+      min-height: 78px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 28px;
+    }
+    .brand { display: inline-flex; align-items: center; gap: 11px; width: max-content; }
+    .brand svg { width: 27px; height: 27px; }
+    .brand-name { font-family: var(--serif); font-size: 22px; letter-spacing: 0.14em; }
+    .brand-en { margin-left: 1px; color: var(--ink-soft); font-size: 10px; letter-spacing: 0.12em; }
+    .concept { color: var(--ink-soft); text-align: center; white-space: nowrap; }
+    .concept span { margin-left: 8px; letter-spacing: 0.08em; text-transform: none; }
+    .back-link {
+      justify-self: end;
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 44px;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+    }
+    .back-link svg { width: 17px; transition: transform 180ms ease; }
+    .back-link:hover svg { transform: translateX(-4px); }
+
+    /* 首屏：偏轴标题与玉璧中枢 */
+    .hero { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
+    .hero::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: var(--gutter);
+      width: 1px;
+      background: var(--line);
+      pointer-events: none;
+    }
+    .hero-inner {
+      position: relative;
+      min-height: calc(100svh - 79px);
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      column-gap: clamp(12px, 1.7vw, 26px);
+      align-content: center;
+      padding-block: clamp(68px, 8vh, 112px);
+    }
+    .hero-rail {
+      grid-column: 1;
+      grid-row: 1 / 3;
+      align-self: stretch;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      color: var(--ink-soft);
+      writing-mode: vertical-rl;
+    }
+    .hero-rail::after { content: ""; width: 1px; min-height: 90px; flex: 1; background: var(--line); }
+    .hero-heading { position: relative; z-index: 2; grid-column: 2 / 10; grid-row: 1; }
+    .hero-kicker {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: clamp(28px, 4vh, 44px);
+      color: var(--ink-soft);
+    }
+    .hero-kicker::before { content: ""; width: 6px; height: 6px; background: var(--amber); }
+    .hero-title {
+      font-family: var(--serif);
+      font-size: clamp(66px, 7.75vw, 118px);
+      font-weight: 400;
+      line-height: 1.17;
+      letter-spacing: -0.045em;
+    }
+    .hero-title .title-line { display: block; width: max-content; max-width: 100%; white-space: nowrap; }
+    .hero-title .title-line + .title-line { margin-left: 0.72em; }
+    .title-enter { animation: title-enter 850ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .title-enter + .title-enter { animation-delay: 110ms; }
+    .hero-support { position: relative; z-index: 2; grid-column: 3 / 8; grid-row: 2; margin-top: clamp(38px, 5vh, 62px); }
+    .hero-fact {
+      max-width: 510px;
+      padding-left: 20px;
+      border-left: 1px solid var(--jade);
+      color: var(--ink-soft);
+      font-size: 14px;
+      line-height: 2.05;
+      letter-spacing: 0.055em;
+    }
+    .hero-principles {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 22px;
+      margin-top: 26px;
+      padding-left: 20px;
+      color: var(--jade);
+    }
+    .hero-principles li { display: inline-flex; align-items: center; gap: 22px; }
+    .hero-principles li:not(:last-child)::after { content: "/"; color: var(--line); }
+    .hero-seal {
+      position: relative;
+      z-index: 1;
+      grid-column: 9 / 13;
+      grid-row: 1 / 3;
+      align-self: center;
+      justify-self: end;
+      width: min(34vw, 470px);
+      aspect-ratio: 1;
+      margin-left: -54px;
+    }
+    .seal-orbits { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .jade-bi {
+      position: absolute;
+      inset: 12.5%;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(248, 246, 231, 0.38);
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 50% 50%, var(--paper) 0 26%, transparent 26.3%),
+        radial-gradient(circle at 34% 27%, rgba(235, 243, 222, 0.58), transparent 28%),
+        radial-gradient(circle at 69% 73%, rgba(2, 40, 32, 0.45), transparent 48%),
+        conic-gradient(from 22deg, #7fa893, #2d6a58 22%, #96b39a 42%, #326e5c 63%, #87aa92 82%, #7fa893);
+      box-shadow:
+        inset 0 0 0 12px rgba(240, 244, 224, 0.07),
+        inset 0 0 42px rgba(7, 48, 38, 0.28),
+        0 24px 70px rgba(20, 57, 45, 0.13);
+      animation: jade-breathe 8s ease-in-out infinite;
+    }
+    .jade-bi::before, .jade-bi::after {
+      content: "";
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    .jade-bi::before { inset: 7%; border: 1px solid rgba(244, 244, 223, 0.25); }
+    .jade-bi::after { inset: 25%; border: 1px solid rgba(18, 66, 53, 0.2); }
+    .seal-character {
+      position: relative;
+      z-index: 1;
+      font-family: var(--serif);
+      font-size: clamp(48px, 5vw, 72px);
+      font-weight: 400;
+      line-height: 1;
+      transform: translateY(-2px);
+    }
+    .hero-seal figcaption {
+      position: absolute;
+      top: 23%;
+      right: 2.5%;
+      display: flex;
+      gap: 12px;
+      color: var(--ink-soft);
+      writing-mode: vertical-rl;
+    }
+    .hero-seal figcaption span + span { margin-top: 74px; }
+
+    @keyframes title-enter {
+      from { opacity: 0; transform: translateY(18px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes jade-breathe {
+      0%, 100% { transform: scale(1); box-shadow: inset 0 0 0 12px rgba(240, 244, 224, 0.07), inset 0 0 42px rgba(7, 48, 38, 0.28), 0 24px 70px rgba(20, 57, 45, 0.13); }
+      50% { transform: scale(1.015); box-shadow: inset 0 0 0 12px rgba(240, 244, 224, 0.09), inset 0 0 48px rgba(7, 48, 38, 0.24), 0 28px 82px rgba(20, 57, 45, 0.17); }
+    }
+    @keyframes line-open { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+    /* 共用章节题签 */
+    .section-head {
+      display: grid;
+      grid-template-columns: 2fr 7fr 3fr;
+      align-items: end;
+      gap: 28px;
+      padding-bottom: 28px;
+      border-bottom: 1px solid var(--line);
+    }
+    .section-label { align-self: start; padding-top: 12px; color: var(--ink-soft); }
+    .section-head h2 {
+      font-family: var(--serif);
+      font-size: clamp(38px, 4.3vw, 62px);
+      font-weight: 400;
+      line-height: 1.35;
+      letter-spacing: 0.025em;
+    }
+    .section-note { justify-self: end; max-width: 240px; color: var(--ink-soft); font-size: 12px; line-height: 1.9; letter-spacing: 0.06em; }
+
+    /* 横向长卷：桌面产品界面 */
+    .workspace { padding-block: clamp(96px, 10vw, 152px) clamp(108px, 11vw, 168px); }
+    .product-scroll { width: min(1500px, calc(100% - 36px)); margin: clamp(48px, 6vw, 78px) auto 0; }
+    .scroll-axis { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 20px; margin-inline: 14px; color: var(--ink-soft); }
+    .scroll-axis i { height: 1px; background: var(--line); transform-origin: left; animation: line-open 1200ms 260ms ease both; }
+    .app-frame {
+      margin-top: 15px;
+      overflow: hidden;
+      border: 1px solid var(--jade-deep);
+      border-radius: 3px;
+      background: var(--surface);
+      box-shadow: 14px 16px 0 var(--paper-deep);
+    }
+    .app-bar {
+      min-height: 46px;
+      display: grid;
+      grid-template-columns: 190px 1fr auto;
+      align-items: center;
+      gap: 20px;
+      padding-inline: 19px;
+      background: var(--jade-night);
+      color: #dfe9dd;
+      font-size: 10px;
+      letter-spacing: 0.1em;
+    }
+    .window-mark { display: flex; align-items: center; gap: 7px; }
+    .window-mark i { width: 6px; height: 6px; border: 1px solid #8da698; border-radius: 50%; }
+    .window-mark i:first-child { border-color: var(--amber-light); background: var(--amber-light); }
+    .app-bar-center { justify-self: center; }
+    .app-bar-status { display: inline-flex; align-items: center; gap: 8px; color: #b8c9bb; }
+    .app-bar-status::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: #a9c5ae; }
+    .app-body { display: grid; grid-template-columns: 190px minmax(0, 1fr); min-height: 560px; }
+    .app-sidebar {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 25px 14px 22px;
+      background: var(--jade-deep);
+      color: #d8e3d7;
+    }
+    .app-brand { display: flex; align-items: center; gap: 10px; padding: 0 12px 27px; font-family: var(--serif); font-size: 17px; letter-spacing: 0.12em; }
+    .app-brand svg { width: 19px; height: 19px; }
+    .app-menu { display: grid; gap: 4px; }
+    .app-menu li {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 39px;
+      padding: 8px 12px;
+      border-radius: 2px;
+      color: #afc4b5;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .app-menu li::before { content: ""; width: 5px; height: 5px; flex: 0 0 auto; border: 1px solid #789789; border-radius: 50%; }
+    .app-menu li.active { background: rgba(239, 241, 222, 0.12); color: #fbf8ed; }
+    .app-menu li.active::before { border-color: var(--amber-light); background: var(--amber-light); }
+    .app-menu li.active::after { content: ""; position: absolute; right: 12px; width: 14px; height: 1px; background: #b6c9b9; }
+    .sidebar-scope { margin: auto 11px 0; padding-top: 17px; border-top: 1px solid var(--line-dark); }
+    .sidebar-scope span { display: block; color: #8fac9c; font-size: 9px; letter-spacing: 0.12em; }
+    .sidebar-scope strong { display: block; margin-top: 7px; color: #d8e3d7; font-size: 10px; font-weight: 400; line-height: 1.7; }
+    .app-main { min-width: 0; padding: 30px clamp(22px, 3vw, 44px) 26px; background: var(--surface); color: #25483e; }
+    .app-page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+    .app-overline { margin-bottom: 4px; color: #73877c; font-size: 8px; letter-spacing: 0.16em; }
+    .app-page-head h3 { font-size: 23px; font-weight: 500; letter-spacing: 0.06em; }
+    .install-scope { padding: 5px 10px; border: 1px solid #cbd6ca; border-radius: 2px; color: #4d6d60; font-size: 9px; letter-spacing: 0.08em; white-space: nowrap; }
+    .app-tabs { display: flex; align-items: flex-end; gap: 26px; margin-top: 25px; border-bottom: 1px solid #d9dfd4; color: #708379; font-size: 10px; }
+    .app-tab { position: relative; display: inline-flex; align-items: baseline; gap: 7px; padding-bottom: 12px; white-space: nowrap; }
+    .app-tab.active { color: #194d40; }
+    .app-tab.active::after { content: ""; position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; background: var(--jade); }
+    .app-tab b { font-size: 11px; font-weight: 500; }
+    .app-tools { margin-left: auto; padding-bottom: 12px; color: #617a6d; font-size: 9px; letter-spacing: 0.04em; white-space: nowrap; }
+    .app-table { padding-top: 14px; }
+    .app-table-head, .app-row {
+      display: grid;
+      grid-template-columns: minmax(170px, 1.3fr) 84px minmax(140px, 0.9fr) 76px;
+      align-items: center;
+      gap: 16px;
+    }
+    .app-table-head { padding: 0 12px 10px; color: #7b8c82; font-size: 8px; letter-spacing: 0.12em; }
+    .app-table-head span:nth-child(n+2) { text-align: right; }
+    .app-row { min-height: 57px; padding: 9px 12px; border-top: 1px solid #e1e5dc; font-size: 11px; }
+    .app-role { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .app-role-index { color: #8b9a90; font-size: 8px; }
+    .app-role strong { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+    .app-skill { text-align: right; white-space: nowrap; }
+    .app-skill b { margin-right: 5px; color: #174d3f; font-family: var(--serif); font-size: 21px; font-weight: 400; }
+    .app-skill span { color: #7b8c82; font-size: 7px; letter-spacing: 0.08em; }
+    .app-cell-tools, .app-cell-scope { text-align: right; color: #617a6d; font-size: 9px; white-space: nowrap; }
+    .app-cell-scope { color: #41695a; }
+    .product-caption { display: flex; justify-content: space-between; gap: 24px; margin: 28px 14px 0; color: var(--ink-soft); font-size: 10px; letter-spacing: 0.08em; }
+
+    /* 四列轴线数据带 */
+    .ledger { padding-block: clamp(78px, 8vw, 116px); border-block: 1px solid var(--line); }
+    .ledger-head { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 46px; }
+    .ledger-head h2 { font-family: var(--serif); font-size: clamp(27px, 2.8vw, 39px); font-weight: 400; letter-spacing: 0.04em; }
+    .ledger-head p { color: var(--ink-soft); }
+    .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .stat { min-width: 0; padding: 4px clamp(16px, 2.7vw, 40px) 0; border-left: 1px solid var(--line); }
+    .stat:first-child { padding-left: 0; border-left: 0; }
+    .stat dt { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--ink-soft); font-size: 12px; letter-spacing: 0.1em; }
+    .stat dt span { font-size: 8px; letter-spacing: 0.14em; }
+    .stat dd { display: flex; align-items: baseline; gap: 12px; margin-top: 25px; }
+    .stat-value { font-family: var(--serif); font-size: clamp(64px, 7.2vw, 104px); font-weight: 400; line-height: 1; letter-spacing: -0.045em; }
+    .stat-unit { color: var(--jade); font-size: 11px; }
+
+    /* 编号长卷岗位目录 */
+    .roles { padding-block: clamp(104px, 11vw, 164px); }
+    .role-ledger { margin-top: clamp(42px, 5vw, 70px); border-bottom: 1px solid var(--line); }
+    .role-item {
+      position: relative;
+      display: grid;
+      grid-template-columns: 64px minmax(250px, 1.2fr) minmax(220px, 0.8fr) 88px;
+      align-items: center;
+      gap: 24px;
+      min-height: 126px;
+      border-top: 1px solid var(--line);
+      transition: background-color 200ms ease;
+    }
+    .role-item:first-child { border-top: 0; }
+    .role-item:hover { background: rgba(255, 255, 255, 0.24); }
+    .role-no { align-self: start; padding-top: 40px; color: var(--ink-soft); transition: color 200ms ease; }
+    .role-item:hover .role-no { color: var(--amber); }
+    .role-name { min-width: 0; transition: transform 220ms ease; }
+    .role-item:nth-child(even) .role-name { padding-left: clamp(0px, 3vw, 46px); }
+    .role-item:hover .role-name { transform: translateX(4px); }
+    .role-name h3 { font-family: var(--serif); font-size: clamp(29px, 3.1vw, 43px); font-weight: 400; line-height: 1.25; letter-spacing: 0.035em; white-space: nowrap; }
+    .role-en { margin-top: 7px; color: var(--ink-soft); font-size: 8px; letter-spacing: 0.13em; }
+    .role-scope { padding-left: 22px; border-left: 1px solid var(--line); color: var(--ink-soft); font-size: 12px; line-height: 1.9; letter-spacing: 0.05em; }
+    .role-count { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; white-space: nowrap; }
+    .role-count strong { font-family: var(--serif); font-size: 36px; font-weight: 400; line-height: 1; }
+    .role-count span { color: var(--ink-soft); font-size: 8px; letter-spacing: 0.1em; }
+
+    /* 收尾 */
+    .closing { position: relative; overflow: hidden; background: var(--jade-night); color: #eef1e6; }
+    .closing::before, .closing::after {
+      content: "";
+      position: absolute;
+      border: 1px solid rgba(215, 230, 211, 0.1);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    .closing::before { top: -260px; right: -120px; width: 640px; height: 640px; }
+    .closing::after { top: -172px; right: -32px; width: 464px; height: 464px; }
+    .closing-inner { position: relative; z-index: 1; padding-block: clamp(88px, 10vw, 142px); }
+    .closing-kicker { display: flex; align-items: center; gap: 12px; color: var(--jade-mist); }
+    .closing-kicker::before { content: ""; width: 28px; height: 1px; background: var(--amber-light); }
+    .closing-title { max-width: 900px; margin-top: 30px; font-family: var(--serif); font-size: clamp(45px, 5.8vw, 82px); font-weight: 400; line-height: 1.35; letter-spacing: 0.025em; }
+    .closing-title span { display: block; margin-left: 0.9em; }
+    .download-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 52px;
+      min-width: 204px;
+      min-height: 56px;
+      margin-top: clamp(40px, 5vw, 64px);
+      padding: 14px 20px;
+      background: var(--amber-light);
+      color: #163d32;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      transition: background-color 180ms ease;
+    }
+    .download-link:hover { background: #dfbc7f; }
+    .download-link svg { width: 20px; transition: transform 180ms ease; }
+    .download-link:hover svg { transform: translateX(4px); }
+    .download-link:focus-visible { outline-color: #efd39f; }
+    .site-footer { position: relative; z-index: 1; border-top: 1px solid var(--line-dark); }
+    .footer-inner { min-height: 92px; display: flex; align-items: center; justify-content: space-between; gap: 24px; color: #a9c0b0; font-size: 10px; }
+    .footer-brand { color: #edf1e6; font-family: var(--serif); font-size: 16px; letter-spacing: 0.12em; }
+    .footer-inner p { letter-spacing: 0.06em; }
+
+    @media (max-width: 960px) {
+      :root { --gutter: 32px; }
+      .nav { gap: 18px; }
+      .concept span { display: none; }
+      .hero-inner { min-height: auto; padding-block: 76px 88px; }
+      .hero-heading { grid-column: 2 / 11; }
+      .hero-title { font-size: clamp(48px, 8.3vw, 80px); }
+      .hero-support { grid-column: 2 / 8; }
+      .hero-seal { grid-column: 9 / 13; width: min(35vw, 340px); margin-left: -30px; }
+      .seal-character { font-size: clamp(36px, 5vw, 52px); }
+      .hero-seal figcaption { right: -3%; }
+      .section-head { grid-template-columns: 1.5fr 6.5fr 3fr; gap: 20px; }
+      .section-note { font-size: 11px; }
+      .product-scroll { width: calc(100% - 32px); }
+      .app-bar { grid-template-columns: 164px 1fr auto; }
+      .app-body { grid-template-columns: 164px minmax(0, 1fr); min-height: 530px; }
+      .app-sidebar { padding-inline: 10px; }
+      .app-menu li { padding-inline: 10px; }
+      .app-main { padding-inline: 22px; }
+      .app-table-head, .app-row { grid-template-columns: minmax(130px, 1fr) 64px 66px; gap: 10px; }
+      .app-table-head span:nth-child(3), .app-cell-tools { display: none; }
+      .app-table-head span:nth-child(4), .app-cell-scope { grid-column: 3; }
+      .app-tools { font-size: 8px; }
+      .app-cell-scope { font-size: 8px; }
+      .stat { padding-inline: 20px; }
+      .stat dt span { display: none; }
+      .stat dd { display: block; }
+      .stat-value { font-size: clamp(52px, 8vw, 76px); }
+      .stat-unit { display: block; margin-top: 12px; }
+      .role-item { grid-template-columns: 46px minmax(0, 1fr) 82px; grid-template-rows: auto auto; gap: 8px 18px; min-height: 0; padding-block: 23px; }
+      .role-no { grid-row: 1 / 3; padding-top: 8px; }
+      .role-name { grid-column: 2; grid-row: 1; }
+      .role-item:nth-child(even) .role-name { padding-left: 0; }
+      .role-scope { grid-column: 2; grid-row: 2; padding: 0; border: 0; }
+      .role-count { grid-column: 3; grid-row: 1 / 3; }
+      .role-en { display: none; }
+    }
+
+    @media (max-width: 600px) {
+      :root { --gutter: 20px; }
+      body { font-size: 15px; }
+      .micro { font-size: 8px; }
+      .nav { grid-template-columns: 1fr auto; gap: 2px 12px; padding-block: 11px 10px; }
+      .brand { grid-column: 1; grid-row: 1; gap: 8px; }
+      .brand svg { width: 23px; height: 23px; }
+      .brand-name { font-size: 19px; }
+      .brand-en { display: none; }
+      .back-link { grid-column: 2; grid-row: 1; gap: 8px; font-size: 11px; }
+      .concept { grid-column: 1 / -1; grid-row: 2; justify-self: start; text-align: left; white-space: normal; }
+      .concept span { display: inline; margin-left: 5px; }
+      .hero::before { left: 20px; }
+      .hero-inner { display: flex; min-height: 0; flex-direction: column; padding-block: 52px 66px; }
+      .hero-rail { display: none; }
+      .hero-heading { order: 1; }
+      .hero-kicker { margin-bottom: 27px; }
+      .hero-title { font-size: clamp(36px, 12.4vw, 64px); line-height: 1.2; letter-spacing: -0.05em; }
+      .hero-title .title-line + .title-line { margin-left: 0.32em; }
+      .hero-support { order: 2; margin-top: 32px; }
+      .hero-fact { max-width: none; padding-left: 14px; font-size: 12px; line-height: 2; letter-spacing: 0.035em; }
+      .hero-principles { gap: 6px 12px; margin-top: 20px; padding-left: 14px; }
+      .hero-principles li { gap: 12px; }
+      .hero-seal { order: 3; align-self: flex-end; width: min(78vw, 310px); margin: 38px 8px 0 0; }
+      .seal-character { font-size: 40px; }
+      .hero-seal figcaption { right: 0; }
+      .workspace { padding-block: 76px 90px; }
+      .section-head { display: block; padding-bottom: 21px; }
+      .section-label { padding-top: 0; margin-bottom: 21px; }
+      .section-head h2 { font-size: clamp(34px, 10vw, 45px); }
+      .section-note { max-width: none; margin-top: 18px; font-size: 11px; }
+      .product-scroll { width: calc(100% - 24px); margin-top: 38px; }
+      .scroll-axis { gap: 10px; margin-inline: 3px; }
+      .scroll-axis span:last-child { display: none; }
+      .app-frame { margin-top: 11px; box-shadow: 7px 8px 0 var(--paper-deep); }
+      .app-bar { grid-template-columns: 1fr auto; min-height: 40px; padding-inline: 13px; font-size: 8px; }
+      .app-bar-center { display: none; }
+      .window-mark { gap: 5px; }
+      .window-mark i { width: 5px; height: 5px; }
+      .app-body { display: block; min-height: 0; }
+      .app-sidebar { display: block; padding: 12px; }
+      .app-brand, .sidebar-scope { display: none; }
+      .app-menu { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+      .app-menu li { justify-content: center; min-height: 35px; padding: 6px 3px; font-size: 9px; }
+      .app-menu li::before, .app-menu li.active::after { display: none; }
+      .app-menu li.active { outline: 1px solid rgba(239, 241, 222, 0.22); outline-offset: -1px; }
+      .app-main { padding: 20px 14px 18px; }
+      .app-page-head { gap: 10px; }
+      .app-page-head h3 { font-size: 20px; }
+      .install-scope { padding: 4px 7px; font-size: 8px; }
+      .app-tabs { flex-wrap: wrap; gap: 0 18px; margin-top: 18px; }
+      .app-tab { padding-bottom: 10px; }
+      .app-tools { width: 100%; margin-left: 0; padding: 8px 0 10px; border-top: 1px solid #e3e7df; font-size: 8px; }
+      .app-table { padding-top: 7px; }
+      .app-table-head, .app-row { grid-template-columns: minmax(0, 1fr) 51px 55px; gap: 7px; }
+      .app-table-head { padding: 0 2px 8px; }
+      .app-table-head span:nth-child(3), .app-cell-tools { display: none; }
+      .app-table-head span:nth-child(4) { grid-column: 3; }
+      .app-row { min-height: 53px; padding: 8px 2px; font-size: 10px; }
+      .app-role { gap: 7px; }
+      .app-role-index { font-size: 7px; }
+      .app-skill b { margin-right: 2px; font-size: 19px; }
+      .app-skill span { font-size: 6px; }
+      .app-cell-scope { grid-column: 3; font-size: 8px; }
+      .product-caption { align-items: flex-start; flex-direction: column; gap: 6px; margin: 22px 3px 0; font-size: 8px; }
+      .ledger { padding-block: 66px 72px; }
+      .ledger-head { align-items: flex-end; margin-bottom: 32px; }
+      .ledger-head h2 { font-size: 27px; }
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 42px; }
+      .stat { padding: 0 12px 0 18px; }
+      .stat:nth-child(odd) { padding-left: 0; border-left: 0; }
+      .stat:nth-child(n+3) { padding-top: 28px; border-top: 1px solid var(--line); }
+      .stat dt { font-size: 11px; }
+      .stat dd { display: block; margin-top: 18px; }
+      .stat-value { font-size: clamp(50px, 17vw, 76px); }
+      .stat-unit { display: block; margin-top: 10px; font-size: 9px; }
+      .roles { padding-block: 84px 94px; }
+      .role-ledger { margin-top: 28px; }
+      .role-item { grid-template-columns: 28px minmax(0, 1fr) 53px; gap: 6px 10px; padding-block: 20px; }
+      .role-no { padding-top: 5px; }
+      .role-name h3 { font-size: clamp(19px, 6.8vw, 31px); letter-spacing: 0.015em; white-space: normal; }
+      .role-scope { font-size: 10px; letter-spacing: 0.02em; }
+      .role-count { align-items: flex-end; flex-direction: column; gap: 5px; }
+      .role-count strong { font-size: 29px; }
+      .role-count span { font-size: 7px; }
+      .role-item:hover .role-name { transform: none; }
+      .closing::before { top: -170px; right: -280px; width: 540px; height: 540px; }
+      .closing::after { top: -96px; right: -206px; width: 392px; height: 392px; }
+      .closing-inner { padding-block: 74px 80px; }
+      .closing-title { margin-top: 23px; font-size: clamp(36px, 11vw, 52px); line-height: 1.42; }
+      .closing-title span { margin-left: 0.35em; }
+      .download-link { width: 100%; min-width: 0; margin-top: 39px; }
+      .footer-inner { min-height: 122px; align-items: flex-start; flex-direction: column; justify-content: center; gap: 5px; padding-block: 22px; }
+      .footer-inner p { font-size: 9px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+      .title-enter, .jade-bi, .scroll-axis i { opacity: 1; transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳至主要内容</a>
+
+  <header class="site-header">
+    <div class="nav shell">
+      <div class="brand" aria-label="智枢 ZhiShu">
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true" focusable="false">
+          <circle cx="16" cy="16" r="12.5" stroke="currentColor" stroke-width="1.2"/>
+          <circle cx="16" cy="16" r="4" stroke="currentColor" stroke-width="1.2"/>
+          <path d="M16 3.5v8.5M16 20v8.5M3.5 16H12M20 16h8.5" stroke="currentColor" stroke-width="1.2"/>
+          <circle cx="16" cy="3.5" r="1.7" fill="#b38443"/>
+        </svg>
+        <span class="brand-name">智枢</span>
+        <span class="brand-en">ZHISHU</span>
+      </div>
+      <p class="concept micro">CONCEPT E / JADE <span>· 风格探索，不代表正式采用</span></p>
+      <a class="back-link" href="./index.html">
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">
+          <path d="M16 10H4M9 5l-5 5 5 5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        返回风格对比
+      </a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-inner shell">
+        <div class="hero-rail micro" aria-hidden="true">规则为序 · 能力为用</div>
+
+        <div class="hero-heading">
+          <p class="hero-kicker micro">ZHISHU / 秩序与自由</p>
+          <h1 class="hero-title" id="hero-title">
+            <span class="title-line title-enter">创造有自由，</span>
+            <span class="title-line title-enter">协作有法度。</span>
+          </h1>
+        </div>
+
+        <figure class="hero-seal" aria-label="玉璧环绕枢字，象征规则与能力协作的中枢">
+          <svg class="seal-orbits" viewBox="0 0 520 520" fill="none" aria-hidden="true" focusable="false">
+            <circle cx="260" cy="260" r="248" stroke="currentColor" stroke-opacity="0.2"/>
+            <circle cx="260" cy="260" r="232" stroke="currentColor" stroke-opacity="0.22" stroke-dasharray="1 11"/>
+            <path d="M260 12v22M260 486v22M12 260h22M486 260h22" stroke="currentColor" stroke-opacity="0.45"/>
+            <circle cx="260" cy="12" r="3.5" fill="#b38443"/>
+            <circle cx="508" cy="260" r="2" fill="currentColor" fill-opacity="0.35"/>
+          </svg>
+          <div class="jade-bi" aria-hidden="true"><span class="seal-character">枢</span></div>
+          <figcaption class="micro" aria-hidden="true"><span>多项目</span><span>同一中枢</span></figcaption>
+        </figure>
+
+        <div class="hero-support">
+          <p class="hero-fact">智枢是一套独立于 IDE 的多项目规则与 AI 能力管理产品。项目规则跟随项目，插件与 Skills 安装到你使用的 AI 工具。</p>
+          <ul class="hero-principles micro" aria-label="产品边界">
+            <li>独立于 IDE</li>
+            <li>项目级规则</li>
+            <li>用户级能力</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="workspace" aria-labelledby="workspace-title">
+      <div class="shell">
+        <header class="section-head">
+          <p class="section-label micro numeric">01 / WORKSPACE</p>
+          <h2 id="workspace-title">一方长卷，<br>安放每个项目的秩序。</h2>
+          <p class="section-note">项目规则分别管理，插件与 Skills 按需选择。</p>
+        </header>
+      </div>
+
+      <figure class="product-scroll" aria-labelledby="product-caption">
+        <div class="scroll-axis micro" aria-hidden="true">
+          <span>DESKTOP WORKSPACE</span>
+          <i></i>
+          <span class="numeric">06 ROLES / 48 SKILLS</span>
+        </div>
+
+        <div class="app-frame">
+          <div class="app-bar">
+            <div class="window-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+            <span class="app-bar-center">智枢 · 桌面工作区</span>
+            <span class="app-bar-status">界面示意</span>
+          </div>
+
+          <div class="app-body">
+            <aside class="app-sidebar" aria-label="桌面产品主导航示意">
+              <div class="app-brand">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+                  <circle cx="12" cy="12" r="9" stroke="currentColor"/>
+                  <circle cx="12" cy="12" r="3" stroke="currentColor"/>
+                  <path d="M12 3v6M12 15v6M3 12h6M15 12h6" stroke="currentColor"/>
+                </svg>
+                智枢
+              </div>
+              <nav aria-label="产品模块">
+                <ul class="app-menu">
+                  <li>我的项目</li>
+                  <li>项目规则</li>
+                  <li class="active" aria-current="page">插件与技能</li>
+                  <li>AI 工具</li>
+                  <li>来源管理</li>
+                  <li>规则进化</li>
+                </ul>
+              </nav>
+              <div class="sidebar-scope">
+                <span>安装范围</span>
+                <strong>AI 工具用户环境</strong>
+              </div>
+            </aside>
+
+            <div class="app-main">
+              <header class="app-page-head">
+                <div>
+                  <p class="app-overline">CAPABILITY LIBRARY</p>
+                  <h3>插件与技能</h3>
+                </div>
+                <span class="install-scope">用户级安装</span>
+              </header>
+
+              <div class="app-tabs" aria-label="能力资产概览">
+                <span class="app-tab active">岗位插件 <b class="numeric">6</b></span>
+                <span class="app-tab">Skills <b class="numeric">48</b></span>
+                <span class="app-tools">适配工具 · Codex / TraeWork</span>
+              </div>
+
+              <div class="app-table">
+                <div class="app-table-head" aria-hidden="true">
+                  <span>岗位能力</span><span>技能数</span><span>适配工具</span><span>安装范围</span>
+                </div>
+                <ul aria-label="六类岗位与技能数量">
+                  <li class="app-row">
+                    <div class="app-role"><span class="app-role-index numeric">01</span><strong>产品经理</strong></div>
+                    <span class="app-skill numeric"><b>9</b><span>SKILLS</span></span>
+                    <span class="app-cell-tools">Codex · TraeWork</span><span class="app-cell-scope">用户环境</span>
+                  </li>
+                  <li class="app-row">
+                    <div class="app-role"><span class="app-role-index numeric">02</span><strong>UI 设计师</strong></div>
+                    <span class="app-skill numeric"><b>8</b><span>SKILLS</span></span>
+                    <span class="app-cell-tools">Codex · TraeWork</span><span class="app-cell-scope">用户环境</span>
+                  </li>
+                  <li class="app-row">
+                    <div class="app-role"><span class="app-role-index numeric">03</span><strong>三维设计师</strong></div>
+                    <span class="app-skill numeric"><b>7</b><span>SKILLS</span></span>
+                    <span class="app-cell-tools">Codex · TraeWork</span><span class="app-cell-scope">用户环境</span>
+                  </li>
+                  <li class="app-row">
+                    <div class="app-role"><span class="app-role-index numeric">04</span><strong>技术美术 TA</strong></div>
+                    <span class="app-skill numeric"><b>6</b><span>SKILLS</span></span>
+                    <span class="app-cell-tools">Codex · TraeWork</span><span class="app-cell-scope">用户环境</span>
+                  </li>
+                  <li class="app-row">
+                    <div class="app-role"><span class="app-role-index numeric">05</span><strong>Unity 开发工程师</strong></div>
+                    <span class="app-skill numeric"><b>9</b><span>SKILLS</span></span>
+                    <span class="app-cell-tools">Codex · TraeWork</span><span class="app-cell-scope">用户环境</span>
+                  </li>
+                  <li class="app-row">
+                    <div class="app-role"><span class="app-role-index numeric">06</span><strong>全栈开发工程师</strong></div>
+                    <span class="app-skill numeric"><b>9</b><span>SKILLS</span></span>
+                    <span class="app-cell-tools">Codex · TraeWork</span><span class="app-cell-scope">用户环境</span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <figcaption class="product-caption" id="product-caption">
+          <span>插件与技能 / 六类岗位，按需要选择</span>
+          <span>规则、插件与 Skills 分别维护</span>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section class="ledger" aria-labelledby="ledger-title">
+      <div class="shell">
+        <header class="ledger-head">
+          <h2 id="ledger-title">能力底座，清晰可数。</h2>
+          <p class="micro numeric">02 / ASSET LEDGER</p>
+        </header>
+        <dl class="stats">
+          <div class="stat">
+            <dt>规则包 <span>RULEPACKS</span></dt>
+            <dd><strong class="stat-value numeric">20</strong><span class="stat-unit">套共享规则</span></dd>
+          </div>
+          <div class="stat">
+            <dt>规则文档 <span>DOCUMENTS</span></dt>
+            <dd><strong class="stat-value numeric">158</strong><span class="stat-unit">篇规则文档</span></dd>
+          </div>
+          <div class="stat">
+            <dt>岗位插件 <span>ROLE PLUGINS</span></dt>
+            <dd><strong class="stat-value numeric">6</strong><span class="stat-unit">类专业能力</span></dd>
+          </div>
+          <div class="stat">
+            <dt>Skills <span>SKILLS</span></dt>
+            <dd><strong class="stat-value numeric">48</strong><span class="stat-unit">项岗位技能</span></dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="roles" aria-labelledby="roles-title">
+      <div class="shell">
+        <header class="section-head">
+          <p class="section-label micro numeric">03 / CAPABILITY INDEX</p>
+          <h2 id="roles-title">六种专业，<br>各展所长，同守秩序。</h2>
+          <p class="section-note">从需求到交付，让不同岗位在各自创作现场协同。</p>
+        </header>
+
+        <ol class="role-ledger">
+          <li class="role-item">
+            <span class="role-no micro numeric">01</span>
+            <div class="role-name"><h3>产品经理</h3><p class="role-en">PRODUCT MANAGER</p></div>
+            <p class="role-scope">需求梳理 · 产品规划 · 验收协同</p>
+            <div class="role-count numeric"><strong>9</strong><span>SKILLS</span></div>
+          </li>
+          <li class="role-item">
+            <span class="role-no micro numeric">02</span>
+            <div class="role-name"><h3>UI 设计师</h3><p class="role-en">UI DESIGNER</p></div>
+            <p class="role-scope">体验设计 · 视觉表达 · 设计系统</p>
+            <div class="role-count numeric"><strong>8</strong><span>SKILLS</span></div>
+          </li>
+          <li class="role-item">
+            <span class="role-no micro numeric">03</span>
+            <div class="role-name"><h3>三维设计师</h3><p class="role-en">3D DESIGNER</p></div>
+            <p class="role-scope">三维建模 · 材质灯光 · 场景表达</p>
+            <div class="role-count numeric"><strong>7</strong><span>SKILLS</span></div>
+          </li>
+          <li class="role-item">
+            <span class="role-no micro numeric">04</span>
+            <div class="role-name"><h3>技术美术 TA</h3><p class="role-en">TECHNICAL ARTIST</p></div>
+            <p class="role-scope">Shader · 性能优化 · 美术工具链</p>
+            <div class="role-count numeric"><strong>6</strong><span>SKILLS</span></div>
+          </li>
+          <li class="role-item">
+            <span class="role-no micro numeric">05</span>
+            <div class="role-name"><h3>Unity 开发工程师</h3><p class="role-en">UNITY ENGINEER</p></div>
+            <p class="role-scope">玩法系统 · 工程实现 · 运行调试</p>
+            <div class="role-count numeric"><strong>9</strong><span>SKILLS</span></div>
+          </li>
+          <li class="role-item">
+            <span class="role-no micro numeric">06</span>
+            <div class="role-name"><h3>全栈开发工程师</h3><p class="role-en">FULL-STACK ENGINEER</p></div>
+            <p class="role-scope">前端体验 · 后端能力 · 交付验证</p>
+            <div class="role-count numeric"><strong>9</strong><span>SKILLS</span></div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="closing" aria-labelledby="closing-title">
+      <div class="closing-inner shell">
+        <p class="closing-kicker micro">NEXT / 让秩序发生</p>
+        <h2 class="closing-title" id="closing-title">让秩序就绪，<span>让创造发生。</span></h2>
+        <a class="download-link" href="#roles-title">
+          查看全部插件
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+            <path d="M4 12h15M14 7l5 5-5 5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </a>
+      </div>
+      <footer class="site-footer">
+        <div class="footer-inner shell">
+          <span class="footer-brand">智枢 ZhiShu</span>
+          <p>独立于 IDE 的多项目规则与 AI 能力管理产品</p>
+          <span class="micro numeric">CONCEPT E / JADE</span>
+        </div>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>
