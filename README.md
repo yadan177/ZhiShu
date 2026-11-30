@@ -18,11 +18,11 @@
 当前版本基线（2026-11-29）：规则包、Core、CLI 与官方岗位插件为 `2.2.0`（标签 `v2.2.0`）；桌面应用为 `2.3.2`（标签 `desktop-v2.3.2`）。本轮已接入 PRD 第 7 节的多文件改进包、独立 Codex 审核与同 PR 更新。当前代码包含：
 
 - 基于证据检测技术栈、多岗位规则包组合与规则自动进化引擎的 TypeScript 核心包（`@zhishu/core`）。
-- 支持 `detect`、`init`（含 `--rulepacks` 与 6 平台 `--targets`）、`validate`、`check`、`diff`、`update`、`recover`、`uninstall` 和 `evolve`（`capture` / `list` / `scan-overrides` / `recheck` / `preview` / `apply --apply` / `reject` / `reopen` / `export`）的 `zhishu` CLI。
+- 支持 `detect`、`init`（含 `--rulepacks` 与 6 平台 `--targets`）、`validate`、`check`、`diff`、`update`、`recover`、`uninstall` 和 `evolve` 的 `zhishu` CLI。当前改进包入口为 `propose` / `packages`；旧原子提案的 `capture` / `list` / `scan-overrides` / `recheck` / `preview` / `apply --apply` / `reject` / `reopen` / `export` 保留供开发诊断。
 - 管理共享 `AGENTS.md` 受控区块的 Codex、Antigravity、TRAE、Qoder、Cursor 和 WorkBuddy 项目入口（其中 Qoder、Cursor、WorkBuddy 的实际客户端加载仍待验收）。
 - 智枢桌面端提供四个导航模块（我的项目、插件与技能、AI 工具、规则进化），项目规则与本地导入记录为独立子页。项目固定使用唯一规则库；AI 工具默认选中首项，清单按单一工具展示；规则进化只沉淀开发经验，一个主题一个多文件改进包，经独立 AI 同步、检查与复核更新同一 Draft PR，人工审阅合并。客户端移除官方文档巡检。
 - 本机插件/Skill 只读快照导入与跨工具用户环境同步（Antigravity、OpenAI Codex、TraeWork 与通用目录 `~/.agents/skills`）；Product Design 0.1.56 可适配为 TraeWork Skill 包。详见 [用户环境资产安装机制](项目文档/技术文档/用户环境资产安装机制.md)。
-- 规则包、项目配置、锁文件、资产、进化提案、MCP、来源与适配器 9 套 JSON Schema。
+- 规则包、项目配置、锁文件、资产、旧原子进化提案、多文件改进包、MCP、来源与适配器 9 套 JSON Schema；改进包契约见 [improvement.schema.json](schemas/improvement.schema.json)。
 - 20 个规则包、158 份规则文档（含跨设备 XR 空间 UI 布局规范与 Unity XR 空间 UI 实现规则），以及 `plugins/` 下 6 大官方岗位插件（共 48 个 Skills：产品经理、UI 设计师、三维设计师、技术美术 TA、Unity 开发工程师、全栈开发工程师，含六岗位统一开发经验沉淀入口）；UI 规则说明见 [UI 设计规则说明](项目文档/技术文档/UI设计规则说明.md)。
 - 在 `adapters/` 维护平台入口资料；规则正文仍只在 `rulepacks/`。
 - 将规则真实安装到业务工程，预览差异后再应用更新；发生受管文件漂移或未知文件碰撞时拒绝覆盖。
