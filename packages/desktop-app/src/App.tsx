@@ -3,7 +3,8 @@ import { ArrowClockwise, Cpu, FolderSimple, GitDiff, SquaresFour, X } from "@pho
 import { ImportsPage } from "./ImportsPage";
 import { AssetsPage } from "./AssetsPage";
 import { ZhiShuMark } from "./BrandIcons";
-import { APP_COPY, RULEPACK_BY_ID } from "./copy";
+import { APP_COPY } from "./copy";
+import { recommendedRuleSelection, selectableProjectTargets, toggleRuleInstallOption } from "./rule-selection";
 import { EvolutionPage } from "./EvolutionPage";
 import { PreviewDialog } from "./PreviewDialog";
 import { ProjectRulesPage } from "./ProjectRulesPage";
@@ -147,19 +148,14 @@ export function App() {
     }
   }
 
-  function availablePacks(packs: readonly string[]): string[] {
-    const selected = packs.filter((id) => Boolean(RULEPACK_BY_ID[id]));
-    return selected.length ? selected : ["common"];
-  }
-
   function syncProjectViewState(selected: ProjectStatus): void {
     setStatus(selected);
     setMode(selected.installed ? "update" : "install");
-    setSelectedTargets(selected.installed && selected.targets.length > 0 ? selected.targets : ["codex"]);
+    setSelectedTargets(selectableProjectTargets(selected.installed ? selected.targets : []));
     setSelectedRulepacks(
       selected.installed && selected.rulepacks.length > 0
         ? selected.rulepacks
-        : availablePacks(selected.recommendedRulepacks),
+        : recommendedRuleSelection(selected.recommendedRulepacks),
     );
     setUpdateCheck(undefined);
     setPreview(undefined);
@@ -239,9 +235,7 @@ export function App() {
   }
 
   function toggleRulepack(packId: string): void {
-    setSelectedRulepacks((current) =>
-      current.includes(packId) ? current.filter((item) => item !== packId) : [...current, packId],
-    );
+    setSelectedRulepacks((current) => toggleRuleInstallOption(current, packId));
     setUpdateCheck(undefined);
     setError("");
     setNotice("");
@@ -249,7 +243,7 @@ export function App() {
 
   function applyRecommendation(): void {
     if (!status) return;
-    setSelectedRulepacks(availablePacks(status.recommendedRulepacks));
+    setSelectedRulepacks(recommendedRuleSelection(status.recommendedRulepacks));
     setError("");
     setNotice("已套用检测推荐规则包");
   }

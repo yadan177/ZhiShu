@@ -14,6 +14,8 @@ import {
 import { AssetGlyph, IconTile, glyphForAsset, type AssetGlyphKind } from "./BrandIcons";
 import { APP_COPY, RULEPACK_CATALOG } from "./copy";
 import { Dropdown } from "./Dropdown";
+import { getNavigationData } from "./navigation-data";
+import { useNavigationData } from "./useNavigationData";
 import {
   formatErrorMessage,
   type AssetIde,
@@ -24,7 +26,6 @@ import {
   type McpServerDefinition,
   type McpToolId,
   type PluginSource,
-  type ToolInspection,
   type UserAssetPlan,
 } from "./types";
 
@@ -93,11 +94,20 @@ export function AssetsPage({
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [query, setQuery] = useState("");
 
-  const [sources, setSources] = useState<PluginSource[]>([]);
-  const [installedAssets, setInstalledAssets] = useState<InstalledAssetRecord[]>([]);
-  const [mcpCatalog, setMcpCatalog] = useState<McpServerDefinition[]>([]);
-  const [installedMcps, setInstalledMcps] = useState<InstalledMcpRecord[]>([]);
-  const [tools, setTools] = useState<ToolInspection[]>([]);
+  const navigation = useNavigationData(api);
+  const sources = navigation.sources ?? [];
+  const installedAssets = navigation.snapshot?.assets ?? [];
+  const mcpCatalog = navigation.mcpCatalog ?? [];
+  const installedMcps = navigation.snapshot?.mcps ?? [];
+  const tools = navigation.snapshot?.tools ?? [];
+  const sourcesLoading = Boolean(api && navigation.sources === undefined && !navigation.errors.sources);
+  const mcpsLoading = Boolean(api && navigation.mcpCatalog === undefined && !navigation.errors.mcpCatalog);
+  const snapshotLoading = Boolean(api && navigation.snapshot === undefined && !navigation.errors.snapshot);
+  const listLoading = (tab === "mcp" ? mcpsLoading : sourcesLoading) || (statusFilter !== "all" && snapshotLoading);
+  const listUnavailable = (tab === "mcp"
+    ? navigation.mcpCatalog === undefined && Boolean(navigation.errors.mcpCatalog)
+    : navigation.sources === undefined && Boolean(navigation.errors.sources)) ||
+    (statusFilter !== "all" && navigation.snapshot === undefined && Boolean(navigation.errors.snapshot));
 
   const [pendingImport, setPendingImport] = useState<PluginSource>();
   const [drawerAsset, setDrawerAsset] = useState<PluginSource>();
@@ -132,8 +142,10 @@ export function AssetsPage({
   const [customEnvKeys, setCustomEnvKeys] = useState("");
   const [customEnvSecret, setCustomEnvSecret] = useState(true);
 
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [actionBusy, setBusy] = useState(false);
+  const busy = actionBusy || sourcesLoading || mcpsLoading || snapshotLoading;
+  const [actionError, setError] = useState("");
+  const error = actionError || Object.values(navigation.errors).filter(Boolean).join("；");
   const [overlayError, setOverlayError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -148,19 +160,19 @@ export function AssetsPage({
     };
   }, [onBusyChange]);
 
-  function setBusyState(next: boolean): void {
+  function setBusyState(next: boolean, lockNavigation = true): void {
     if (!mountedRef.current) return;
     setBusy(next);
-    onBusyChange?.(next);
+    if (lockNavigation) onBusyChange?.(next);
   }
 
   async function run(
     action: () => Promise<void>,
-    options: { overlay?: boolean } = {},
+    options: { overlay?: boolean; lockNavigation?: boolean } = {},
   ): Promise<void> {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
-    setBusyState(true);
+    setBusyState(true, options.lockNavigation);
     if (options.overlay) setOverlayError("");
     else setError("");
     setNotice("");
@@ -173,75 +185,14 @@ export function AssetsPage({
       else setError(msg);
     } finally {
       inFlightRef.current = false;
-      setBusyState(false);
+      setBusyState(false, options.lockNavigation);
     }
   }
 
   async function refreshAll(currentApi: AssetsApi, force = false): Promise<void> {
-    const pluginCheck = await currentApi.checkPluginUpdates?.(force);
-    if (!mountedRef.current) return;
-    if (currentApi.getToolsSnapshot) {
-      const [importsRes, catalogRes, snapshotRes] = await Promise.allSettled([
-        currentApi.listPluginImports(),
-        currentApi.listMcpCatalog(),
-        currentApi.getToolsSnapshot(),
-      ]);
-      if (!mountedRef.current) return;
-      const errors: string[] = pluginCheck?.error ? [pluginCheck.error] : [];
-      if (importsRes.status === "fulfilled") setSources(importsRes.value);
-      else errors.push(formatErrorMessage(importsRes.reason));
-      if (catalogRes.status === "fulfilled") setMcpCatalog(catalogRes.value);
-      else errors.push(formatErrorMessage(catalogRes.reason));
-      if (snapshotRes.status === "fulfilled") {
-        setTools(snapshotRes.value.tools);
-        setInstalledAssets(snapshotRes.value.assets);
-        setInstalledMcps(snapshotRes.value.mcps);
-      } else {
-        errors.push(formatErrorMessage(snapshotRes.reason));
-      }
-      if (errors.length > 0) setError(errors.join("；"));
-      return;
-    }
-    const [importsRes, assetsRes, catalogRes, mcpsRes, toolsRes] = await Promise.allSettled([
-      currentApi.listPluginImports(),
-      currentApi.listUserAssets(),
-      currentApi.listMcpCatalog(),
-      currentApi.listInstalledMcps(),
-      currentApi.inspectTools(),
-    ]);
-    if (!mountedRef.current) return;
-    const errors: string[] = pluginCheck?.error ? [pluginCheck.error] : [];
-    if (importsRes.status === "fulfilled") setSources(importsRes.value);
-    else errors.push(formatErrorMessage(importsRes.reason));
-    if (assetsRes.status === "fulfilled") setInstalledAssets(assetsRes.value);
-    else errors.push(formatErrorMessage(assetsRes.reason));
-    if (catalogRes.status === "fulfilled") setMcpCatalog(catalogRes.value);
-    else errors.push(formatErrorMessage(catalogRes.reason));
-    if (mcpsRes.status === "fulfilled") setInstalledMcps(mcpsRes.value);
-    else errors.push(formatErrorMessage(mcpsRes.reason));
-    if (toolsRes.status === "fulfilled") setTools(toolsRes.value);
-    else errors.push(formatErrorMessage(toolsRes.reason));
-    if (errors.length > 0) setError(errors.join("；"));
+    const data = getNavigationData(currentApi);
+    await Promise.all([data.refresh(true), force ? data.checkUpdates(true) : Promise.resolve()]);
   }
-
-  useEffect(() => {
-    if (!api) return;
-    let cancelled = false;
-    setBusy(true);
-    setError("");
-    void (async () => {
-      try {
-        await refreshAll(api);
-      } catch (problem) {
-        if (!cancelled && mountedRef.current) setError(formatErrorMessage(problem));
-      } finally {
-        if (!cancelled && mountedRef.current) setBusy(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api]);
 
   const pluginsList = useMemo(
     () => {
@@ -664,7 +615,7 @@ export function AssetsPage({
           <h1>{APP_COPY.nav.assets}</h1>
         </div>
         <div className="page-header-actions">
-          <button type="button" className="secondary-button" disabled={busy || !api} onClick={() => { if (api) void run(() => refreshAll(api, true)); }}>检查更新</button>
+          <button type="button" className="secondary-button" disabled={busy || !api} onClick={() => { if (api) void run(() => refreshAll(api, true), { lockNavigation: false }); }}>检查更新</button>
           {onOpenImports && <button type="button" className="secondary-button" disabled={busy} onClick={onOpenImports}>导入记录</button>}
           <div className="search-input-wrap">
             <MagnifyingGlass size={15} className="search-input-icon" aria-hidden="true" />
@@ -728,7 +679,7 @@ export function AssetsPage({
           onClick={() => setTab("plugins")}
         >
           <span>插件</span>
-          <span className="badge badge--muted">{pluginsList.length}</span>
+          <span className="badge badge--muted">{sourcesLoading ? "…" : pluginsList.length}</span>
         </button>
         <button
           type="button"
@@ -736,7 +687,7 @@ export function AssetsPage({
           onClick={() => setTab("skills")}
         >
           <span>技能</span>
-          <span className="badge badge--muted">{skillsList.length}</span>
+          <span className="badge badge--muted">{sourcesLoading ? "…" : skillsList.length}</span>
         </button>
         <button
           type="button"
@@ -744,7 +695,7 @@ export function AssetsPage({
           onClick={() => setTab("mcp")}
         >
           <span>MCP</span>
-          <span className="badge badge--mcp">{mcpCatalog.length}</span>
+          <span className="badge badge--mcp">{mcpsLoading ? "…" : mcpCatalog.length}</span>
         </button>
       </nav>
 
@@ -772,7 +723,11 @@ export function AssetsPage({
         </button>
       </div>
 
-      {tab !== "mcp" ? (
+      {listLoading ? (
+        <div className="empty-state" role="status">正在加载…</div>
+      ) : listUnavailable ? (
+        <div className="empty-state" role="status">加载失败，请重新检查</div>
+      ) : tab !== "mcp" ? (
         visibleAssets.length === 0 ? (
           <div className="empty-state">
             <span>{tab === "plugins" ? "暂无已导入插件" : "暂无已导入独立技能"}</span>
@@ -829,7 +784,11 @@ export function AssetsPage({
 
                   <div className="asset-card-foot">
                     <div className="asset-card-meta">
-                      {records.length > 0 ? (
+                      {snapshotLoading ? (
+                        <span className="badge badge--muted">检测中…</span>
+                      ) : navigation.errors.snapshot && navigation.snapshot === undefined ? (
+                        <span className="badge badge--warning">状态未知</span>
+                      ) : records.length > 0 ? (
                         records.map((rec) => {
                           const state = assessAssetRecord(item, rec);
                           const tone =
@@ -926,7 +885,11 @@ export function AssetsPage({
 
                 <div className="asset-card-foot">
                   <div className="asset-card-meta">
-                    {records.length > 0 ? (
+                    {snapshotLoading ? (
+                      <span className="badge badge--muted">检测中…</span>
+                    ) : navigation.errors.snapshot && navigation.snapshot === undefined ? (
+                      <span className="badge badge--warning">状态未知</span>
+                    ) : records.length > 0 ? (
                       records.map((rec) => {
                         const needsUpdate = !rec.issues.length && compareSemver(server.version, rec.version) > 0;
                         return (

@@ -1,6 +1,8 @@
 import { build } from "esbuild";
 
 await Promise.all([
+  build({ entryPoints: ["src/navigation-data.ts"], outfile: "build/navigation-data.cjs", bundle: true, platform: "node", format: "cjs", target: "node22" }),
+  build({ entryPoints: ["src/rule-selection.ts"], outfile: "build/rule-selection.cjs", bundle: true, platform: "node", format: "cjs", target: "node22" }),
   ...["improvement-library", "evolution-reviewer", "improvement-operations", "improvement-publication", "plugin-updates"].map((name) => build({ entryPoints: [`electron/${name}.ts`], outfile: `build/${name}.cjs`, bundle: true, platform: "node", format: "cjs", target: "node22", external: ["tar", "yaml"], loader: { ".md": "text", ".yaml": "text", ".svg": "text" } })),
   build({
     entryPoints: ["electron/main.ts"],
