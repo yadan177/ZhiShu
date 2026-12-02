@@ -44,7 +44,7 @@ zhishu validate /absolute/path/to/project
 
 `init` 只在没有 `agent-rules.yaml` 的项目执行。它检测技术栈，从官方 GitHub Release 下载并校验规则包；已有 `AGENTS.md` 的非受管内容会保留。完整步骤见 [安装与更新指南](项目文档/技术文档/安装与更新指南.md)。
 
-桌面版 `2.4.0` 在「项目」主从分栏工作台中添加并选择项目，支持按岗位组合 20 个底层规则包；全栈开发与文档规则按 JS/TS、Go、Java、Python 四项成套选择，目标工具可多选 OpenAI Codex、Antigravity、TRAE。所有所选平台共用项目中的一套 `.agent-rules/` 规则和一个 `AGENTS.md` 受控入口；在「进化」审阅多文件改进包、5 阶段轨道、两轮 AI 报告、自动检查和同一 PR；旧已写入记录只读。CLI 保留六平台 `--targets`、`--rulepacks` 与 `evolve` 命令。
+桌面版 `2.4.1` 在「项目」主从分栏工作台中添加并选择项目，支持按岗位组合 20 个底层规则包；全栈开发与文档规则按 JS/TS、Go、Java、Python 四项成套选择，目标工具可多选 OpenAI Codex、Antigravity、TRAE。所有所选平台共用项目中的一套 `.agent-rules/` 规则和一个 `AGENTS.md` 受控入口；在「进化」审阅多文件改进包、5 阶段轨道、两轮 AI 报告、自动检查和同一 PR；旧已写入记录只读。CLI 保留六平台 `--targets`、`--rulepacks` 与 `evolve` 命令。
 
 更新分成三步：`check` 发现新版本，`diff` 展示变更供人审查，`update --apply` 才修改项目文件。桌面版通过「查看变更 → 确认安装 / 确认更新」完成审查写入；项目本地覆盖规则和未知文件受保护。
 

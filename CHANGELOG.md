@@ -3,8 +3,8 @@
 ## Unreleased
 
 ### Maintenance
-- 修正文档中旧版本基线、自动化数量与国内更新验收状态，分别记录当前正式发布、历史设计/模型回归及未验证范围；补充并行工作树与分支清理说明。
-- 清理已合并历史分支、废弃工作树及旧打包输出；未合并实验通过 `archive/legacy-rule-library-20260716` 与 `archive/platform-entry-experiment-20261129` 保留，官网草稿单独提交推送，不合入主线。
+- 同步 `desktop-v2.4.1` 正式发布与阿里云国内通道 HTTPS 核验状态至技术文档索引、版本发布指南、产品需求文档、架构设计与仓库 `README.md`。
+- 清理工作区残留临时目录（`.screenshots`）与 2 条已过期的历史 `git stash`；将 `codex/website-download-docs` 快进合并至 `feat/product-website` 并移除冗余分支及工作树，仓库最终仅保留 `main` 与 `feat/product-website`。
 
 ## 2.4.1 (Desktop) - 2026-12-02
 
