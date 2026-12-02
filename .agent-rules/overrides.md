@@ -29,7 +29,7 @@
 - **测试与静态检查**：统一使用 Node 原生 `node:test` + `node:assert/strict` 与 `tsc --noEmit`；仓库当前未引入 ESLint / Prettier / Jest / Vitest，禁止因共享规则示例擅自添加。
 - **产品与 UI 事实**：
   - 遵循 `AGENTS.md` 中的桌面极简风格（不添加段落式介绍、功能解释或重复说明；所有下拉框使用自定义组件，禁用系统原生下拉框）。
-  - 桌面端 UI 协同参考当前定稿 Figma 设计稿（文件 Key：`3tPcBDcNjByW8JvSRcaAux`，页面 `00_设计基础` / `01_界面设计`）与 `packages/desktop-app/` 代码实现。
+  - 桌面端 UI 协同参考当前定稿双模 Figma 设计稿（文件 Key：`rOLfXeUnXj5UMKBUo0B4c5`，页面 `00_设计基础` / `01_主题标杆界面` / `02_浅色界面设计` / `03_深色界面设计`）与 `packages/desktop-app/`（`2.4.0`）代码实现；旧单模文件 `3tPcBDcNjByW8JvSRcaAux` 保留作为 `2.3.3` 基线对照。
   - 本项目已明确采用新的 Figma 命名规范：Page 用两位序号加下划线，画板用模块码与 S 序号；旧页面名称不再作为沿用例外。
   - 智枢软件本体为桌面端 / CLI 工具，不涉及 XR 头显渲染与空间交互；开发智枢本体时**不适用** `ui-design/其他规则/07-XR空间界面规范.md` 与 `product-pm/其他规则/03-XR产品体验与验收准出规则.md`。
 
