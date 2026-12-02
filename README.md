@@ -15,7 +15,7 @@
 
 ## 当前状态
 
-当前版本基线（2026-12-02）：规则包、Core、CLI 与官方岗位插件为 `2.2.0`（标签 `v2.2.0`）；桌面应用为 `2.4.0`（标签 `desktop-v2.4.0`）。本轮完成双模外观体系、68px 窄轨五导航、内置人机双读产品文档中心、官方岗位插件批量一键更新、MCP `Streamable HTTP` 多认证与双源只读探测，以及 M0–M4 五大工作台重构；已有多文件改进包、独立 Codex 审核与同 PR 更新继续保留。当前代码包含：
+当前版本基线（2026-12-02）：规则包、Core、CLI 与官方岗位插件为 `2.2.0`（标签 `v2.2.0`）；桌面应用为 `2.4.1`（标签 `desktop-v2.4.1`）。本轮完成双模外观体系、68px 窄轨五导航、内置人机双读产品文档中心、官方岗位插件批量一键更新、MCP `Streamable HTTP` 多认证与双源只读探测，以及 M0–M4 五大工作台重构，`2.4.1` 进一步修复 Antigravity 宿主插件 MCP 探测兼容与全局焦点环裁切并重构外部 MCP 折叠分组视图；已有多文件改进包、独立 Codex 审核与同 PR 更新继续保留。当前代码包含：
 
 - 基于证据检测技术栈、多岗位规则包组合、MCP 双源探测/连接测试与规则自动进化引擎的 TypeScript 核心包（`@zhishu/core`）。
 - 支持 `detect`、`init`（含 `--rulepacks` 与 6 平台 `--targets`）、`validate`、`check`、`diff`、`update`、`recover`、`uninstall` 和 `evolve` 的 `zhishu` CLI。当前改进包入口为 `propose` / `packages`；旧原子提案的 `capture` / `list` / `scan-overrides` / `recheck` / `preview` / `apply --apply` / `reject` / `reopen` / `export` 保留供开发诊断。全量 Agent-Friendly CLI 与智枢自身 MCP Server 规划在 `v3.0`。
@@ -29,7 +29,7 @@
 - 同一 GitHub Release 分发规则与岗位插件，SHA-256 和来源提交校验后供差异预览与确认更新；PR 合并与正式发布分别查询。跨文件一致性由 `npm run check` 覆盖。
 - macOS Apple Silicon 与 Windows x64 桌面安装包，可选择项目、规则包组合与目标平台，预览后安装、更新或卸载规则；Windows 安装包由 GitHub Actions 构建，真实桌面交互仍待持续验收。
 
-版本入口：[桌面版 `2.4.0`](https://github.com/yadan177/ZhiShu/releases/tag/desktop-v2.4.0) 与 [`v2.2.0` 规则、插件与 CLI Release](https://github.com/yadan177/ZhiShu/releases/tag/v2.2.0)（实际发布状态以 Release 为准，历史版本见 [CHANGELOG.md](CHANGELOG.md)）。Qoder、Cursor、WorkBuddy 的实际客户端加载、Windows 实机交互及 TraeWork 客户端识别仍待验收；Codex 适配器尚未实现 Commands / Hooks 交付。
+版本入口：[桌面版 `2.4.1`](https://github.com/yadan177/ZhiShu/releases/tag/desktop-v2.4.1) 与 [`v2.2.0` 规则、插件与 CLI Release](https://github.com/yadan177/ZhiShu/releases/tag/v2.2.0)（实际发布状态以 Release 为准，历史版本见 [CHANGELOG.md](CHANGELOG.md)）。Qoder、Cursor、WorkBuddy 的实际客户端加载、Windows 实机交互及 TraeWork 客户端识别仍待验收；Codex 适配器尚未实现 Commands / Hooks 交付。
 
 ## 业务项目如何使用
 
@@ -50,7 +50,7 @@ zhishu validate /absolute/path/to/project
 
 不再使用时，先运行 `zhishu uninstall /absolute/path/to/project` 查看卸载摘要；如需逐行差异，加 `--details`。审查后运行 `zhishu uninstall /absolute/path/to/project --apply` 卸载项目规则；项目本地文件会保留。
 
-图形界面安装包入口见 [桌面版 `2.4.0` Release](https://github.com/yadan177/ZhiShu/releases/tag/desktop-v2.4.0)，国内更新通道见 [安装指南](项目文档/技术文档/安装与更新指南.md)（桌面 `2.3.2` 起应用内优先国内通道，失败回退 GitHub；每次发布后需按发布指南同步国内站）。源码和构建方式见 [桌面版说明](packages/desktop-app/README.md)。首次安装使用 DMG / EXE；应用内支持下载、摘要校验与确认安装。默认 macOS 构建执行 ad-hoc 重签，未配置 Developer ID 签名与公证；正式 Windows 签名更新链仅在满足配置条件时启用。
+图形界面安装包入口见 [桌面版 `2.4.1` Release](https://github.com/yadan177/ZhiShu/releases/tag/desktop-v2.4.1)，国内更新通道见 [安装指南](项目文档/技术文档/安装与更新指南.md)（桌面 `2.3.2` 起应用内优先国内通道，失败回退 GitHub；每次发布后需按发布指南同步国内站）。源码和构建方式见 [桌面版说明](packages/desktop-app/README.md)。首次安装使用 DMG / EXE；应用内支持下载、摘要校验与确认安装。默认 macOS 构建执行 ad-hoc 重签，未配置 Developer ID 签名与公证；正式 Windows 签名更新链仅在满足配置条件时启用。
 
 ## 规则来源
 

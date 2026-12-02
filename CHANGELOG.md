@@ -6,6 +6,15 @@
 - 修正文档中旧版本基线、自动化数量与国内更新验收状态，分别记录当前正式发布、历史设计/模型回归及未验证范围；补充并行工作树与分支清理说明。
 - 清理已合并历史分支、废弃工作树及旧打包输出；未合并实验通过 `archive/legacy-rule-library-20260716` 与 `archive/platform-entry-experiment-20261129` 保留，官网草稿单独提交推送，不合入主线。
 
+## 2.4.1 (Desktop) - 2026-12-02
+
+### Fixed
+- **Antigravity 宿主插件 MCP 探测误报与漏扫**：`discoverExternalMcps()` 兼容插件目录下的 `plugin.json`、`mcp_config.json`、`.mcp.json` 与 `mcp.json` 并按插件与服务 ID 去重，保留越界路径与非法文件名安全拦截；彻底消除 `figma/plugin.json` 触发的底部红框误报并准确识别 `feishu` / `figma` 插件自带 MCP。
+- **全局焦点环被裁剪问题**：引入浅/深双模 `--shadow-focus`（边框高亮 + 3px 柔和光晕），统一 `input`、`textarea`、自定义下拉框与搜索框的焦点样式并修复 `textarea.form-input` 高度压扁；为 `.modal-body` 及各类滚动列表补足水平留白，并将紧凑/裁剪容器内交互项统一改为内嵌焦点环，消除弹窗与列表焦点蓝边裁切。
+
+### Changed
+- **重构「能力中心」与「AI 终端」外部 MCP 视图**：「能力中心 → MCP 连接器」底部收敛为默认收起的「各终端已有 MCP」摘要条，展开后按终端分组并在分组头展示精简 `~/` 路径，单行仅保留服务名、同类高亮、参数计数（悬停看键名）与中性来源标签（`手动配置` / `xxx 插件自带`）；「AI 终端」页、相关产品/技术文档及 Figma 双模设计稿（`rOLfXeUnXj5UMKBUo0B4c5`）同步更新。
+
 ## 2.4.0 (Desktop) - 2026-12-02
 
 ### Added

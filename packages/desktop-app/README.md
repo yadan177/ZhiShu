@@ -1,6 +1,6 @@
 # 智枢桌面版（ZhiShu Desktop）
 
-当前包版本 **`2.4.0`**，采用双模外观（跟随系统 / 浅色 / 深色）与 68px 窄轨五导航（「总览」「项目」「能力」「终端」「进化」），内置离线人机双读产品文档中心（支持独立副窗与 `~/.zhishu/docs/llms.txt` 只读同步）、`⌘K` 全局命令面板与帮助/软件更新浮层。
+当前包版本 **`2.4.1`**，采用双模外观（跟随系统 / 浅色 / 深色）与 68px 窄轨五导航（「总览」「项目」「能力」「终端」「进化」），内置离线人机双读产品文档中心（支持独立副窗与 `~/.zhishu/docs/llms.txt` 只读同步）、`⌘K` 全局命令面板与帮助/软件更新浮层。
 
 `2.4.0` 将项目列表与项目规则合并为主从分栏工作台，新增官方岗位插件批量一键更新（漂移隔离 + 部分失败重试）以及 MCP `stdio` / `Streamable HTTP` 多认证、环境变量引用、双源只读探测与显式连接测试；旧配置与 CLI 兼容边界见 [安装与更新指南](../../项目文档/技术文档/安装与更新指南.md)。
 
@@ -25,6 +25,6 @@ npm run pack:mac --workspace zhishu-desktop
 npm run pack:win --workspace zhishu-desktop
 ```
 
-本机构建输出 `packages/desktop-app/release/ZhiShu-Desktop-2.4.0-macOS-arm64.dmg` 或 `packages/desktop-app/release/ZhiShu-Desktop-2.4.0-Windows-x64.exe`。开发期可通过 `ZHISHU_DEV_PROFILE=/tmp/zhishu-dev npm run dev --workspace zhishu-desktop` 隔离应用数据与工具用户环境；项目规则仍写入实际选择的项目目录，验证时应选择临时项目。该命令先构建，再启动 Electron。
+本机构建输出 `packages/desktop-app/release/ZhiShu-Desktop-2.4.1-macOS-arm64.dmg` 或 `packages/desktop-app/release/ZhiShu-Desktop-2.4.1-Windows-x64.exe`。开发期可通过 `ZHISHU_DEV_PROFILE=/tmp/zhishu-dev npm run dev --workspace zhishu-desktop` 隔离应用数据与工具用户环境；项目规则仍写入实际选择的项目目录，验证时应选择临时项目。该命令先构建，再启动 Electron。
 
 默认 macOS 构建由 `after-pack-mac-sign.cjs` 执行 ad-hoc 重签，尚未配置 Developer ID 签名与公证；Windows 正式签名更新链由独立配置控制。Windows 实机交互、TraeWork 本地技能识别与 Core / CLI 兼容的 Qoder / Cursor / WorkBuddy 规则客户端加载仍待持续实测验收。本次验证范围与未验证项见 [统一规则库方案](../../项目文档/产品文档/智枢-统一规则库方案.md)。

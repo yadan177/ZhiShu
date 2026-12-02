@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowClockwise,
+  CaretDown,
+  CaretRight,
   Check,
   CheckCircle,
   FolderPlus,
@@ -23,8 +25,13 @@ import {
   defaultEnvValuesForMode,
   effectiveMcpAuthMode,
   findExternalMatchForTool,
+  formatCompactPath,
+  formatExternalMcpParamSummary,
+  formatExternalMcpSource,
   formatMcpAuthMode,
   formatMcpTransport,
+  formatShortMcpTransport,
+  groupExternalMcpsByTool,
   isRemoteMcp,
   pickDefaultMcpTool,
   type McpAuthMode,
@@ -123,6 +130,7 @@ export function AssetsPage({
   // 外部与宿主插件只读探测（M2-S03 / M2-S03a）
   const [mcpDiscovery, setMcpDiscovery] = useState<McpDiscoveryResult>();
   const [discoveryError, setDiscoveryError] = useState("");
+  const [externalExpanded, setExternalExpanded] = useState(false);
 
   // 批量一键更新状态（M2-S04 / G-S02）
   const [batchPlan, setBatchPlan] = useState<BatchPluginUpdatePlan>();
@@ -325,6 +333,19 @@ export function AssetsPage({
     () => externalServers.filter((entry) => !entry.managed),
     [externalServers],
   );
+  const externalGroups = useMemo(
+    () => groupExternalMcpsByTool(unmanagedExternalServers),
+    [unmanagedExternalServers],
+  );
+  const matchedExternalCount = useMemo(
+    () => unmanagedExternalServers.filter((entry) => Boolean(entry.matchedDefinitionId)).length,
+    [unmanagedExternalServers],
+  );
+  const catalogTitleById = useMemo(
+    () => new Map(mcpCatalog.map((item) => [item.id, item.title])),
+    [mcpCatalog],
+  );
+  const discoveryIssues = mcpDiscovery?.issues ?? [];
 
   function assetCompatibility(item: PluginSource, ide: AssetIde): { supported: boolean; reason?: string } {
     if (ide === "codex" || ide === "antigravity") return { supported: true };
@@ -1132,7 +1153,7 @@ export function AssetsPage({
                                 className={`badge ${hit.isHostPlugin ? "badge--enterprise" : "badge--warning"}`}
                                 key={`ext:${toolId}:${hit.record.id}`}
                               >
-                                {hit.isHostPlugin ? "宿主插件自带" : `外部已有(${hit.record.id})`} · {TOOL_LABELS[toolId]}
+                                {hit.isHostPlugin ? "插件自带" : `已有同类(${hit.record.id})`} · {TOOL_LABELS[toolId]}
                               </span>
                             ))}
                           </>
@@ -1189,62 +1210,112 @@ export function AssetsPage({
             </section>
           )}
 
-          {/* 只读探测到的未纳管外部与宿主插件 MCP */}
-          {unmanagedExternalServers.length > 0 && (
-            <section className="surface-card external-mcp-section" aria-label="已探测外部与宿主插件 MCP">
-              <div className="card-header">
-                <div className="tools-list-header-left">
-                  <h2>已探测到本机外部 / 宿主插件 MCP</h2>
-                  <span className="badge badge--muted">只读探测 · {unmanagedExternalServers.length}</span>
-                </div>
-                {onOpenDocs && (
+          {/* 各终端已有的其他 MCP（非智枢管理，默认收起以免喧宾夺主） */}
+          {(unmanagedExternalServers.length > 0 || discoveryError || discoveryIssues.length > 0) && (
+            <section className="surface-card external-mcp-section" aria-label="各终端已有 MCP">
+              <div className="external-mcp-bar">
+                <button
+                  type="button"
+                  className="external-mcp-toggle"
+                  aria-expanded={externalExpanded}
+                  onClick={() => setExternalExpanded((prev) => !prev)}
+                >
+                  {externalExpanded ? <CaretDown size={14} aria-hidden="true" /> : <CaretRight size={14} aria-hidden="true" />}
+                  <span className="external-mcp-title">各终端已有 MCP</span>
+                  <span className="badge badge--muted">
+                    {unmanagedExternalServers.length} 项 · 非智枢管理
+                  </span>
+                  {matchedExternalCount > 0 && (
+                    <span className="badge badge--brand">含 {matchedExternalCount} 项同类</span>
+                  )}
+                  {(discoveryError || discoveryIssues.length > 0) && (
+                    <span className="badge badge--warning">
+                      {discoveryIssues.length || 1} 项读取异常
+                    </span>
+                  )}
+                </button>
+                <div className="external-mcp-bar-actions">
+                  {onOpenDocs && (
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => onOpenDocs("03-MCP接入与安全边界")}
+                    >
+                      <Question size={14} aria-hidden="true" />
+                      说明
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="text-button"
-                    onClick={() => onOpenDocs("03-MCP接入与安全边界")}
+                    onClick={() => setExternalExpanded((prev) => !prev)}
                   >
-                    <Question size={14} aria-hidden="true" />
-                    去重与安全边界
+                    {externalExpanded ? "收起" : "展开"}
                   </button>
-                )}
+                </div>
               </div>
-              <div className="external-mcp-list">
-                {unmanagedExternalServers.map((entry) => (
-                  <div className="external-mcp-row" key={`${entry.toolId}:${entry.source}:${entry.id}`}>
-                    <div className="external-mcp-main">
-                      <strong>{entry.id}</strong>
-                      <span className="badge badge--muted">{TOOL_LABELS[entry.toolId]}</span>
-                      <span className="badge badge--mcp">{formatMcpTransport(entry.transport)}</span>
-                      <span className={`badge ${entry.source === "host-plugin" ? "badge--enterprise" : "badge--warning"}`}>
-                        {entry.source === "host-plugin"
-                          ? `宿主插件自带${entry.pluginId ? ` (${entry.pluginId})` : ""} · 只读`
-                          : "IDE 已有 · 外部配置"}
-                      </span>
-                      {entry.matchedDefinitionId && (
-                        <span className="badge badge--brand">
-                          匹配 {entry.matchedDefinitionId}（{entry.matchType === "fingerprint" ? "同服务指纹" : "同名"}）
-                        </span>
-                      )}
-                    </div>
-                    <span className="mono-inline" title={entry.sourcePath}>
-                      {entry.envKeys.length + entry.headerKeys.length > 0
-                        ? `参数键：${[...entry.envKeys, ...entry.headerKeys].join(", ")}`
-                        : entry.sourcePath}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
 
-          {(discoveryError || (mcpDiscovery?.issues.length ?? 0) > 0) && (
-            <div className="feedback-error" role="alert">
-              <WarningCircle size={17} style={{ flex: "none" }} />
-              <span>
-                {discoveryError ||
-                  mcpDiscovery!.issues.map((item) => `${TOOL_LABELS[item.toolId]}: ${item.message}`).join("；")}
-              </span>
-            </div>
+              {externalExpanded && (
+                <div className="external-mcp-body">
+                  {externalGroups.map((group) => (
+                    <div className="external-mcp-group" key={group.toolId}>
+                      <div className="external-mcp-group-head">
+                        <span>{TOOL_LABELS[group.toolId]} · {group.items.length}</span>
+                        <span className="mono-inline" title={group.pathSummary}>{group.pathSummary}</span>
+                      </div>
+                      <div className="external-mcp-list">
+                        {group.items.map((entry) => {
+                          const params = formatExternalMcpParamSummary(entry);
+                          const matchedTitle = entry.matchedDefinitionId
+                            ? catalogTitleById.get(entry.matchedDefinitionId) ?? entry.matchedDefinitionId
+                            : undefined;
+                          return (
+                            <div
+                              className="external-mcp-row"
+                              key={`${entry.toolId}:${entry.source}:${entry.sourcePath}:${entry.id}`}
+                            >
+                              <div className="external-mcp-main">
+                                <strong className="external-mcp-name">{entry.id}</strong>
+                                {matchedTitle && (
+                                  <span className="badge badge--brand">与 {matchedTitle} 同类</span>
+                                )}
+                                {params.label && (
+                                  <span className="external-mcp-meta" title={params.title}>
+                                    {params.label}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="external-mcp-right" title={formatCompactPath(entry.sourcePath)}>
+                                <span className="external-mcp-proto">{formatShortMcpTransport(entry.transport)}</span>
+                                <span className="external-mcp-dot" aria-hidden="true">·</span>
+                                <span className="external-mcp-source">{formatExternalMcpSource(entry)}</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+
+                  {(discoveryError || discoveryIssues.length > 0) && (
+                    <div className="external-mcp-issues" role="status">
+                      <WarningCircle size={15} style={{ flex: "none" }} />
+                      <div className="external-mcp-issues-list">
+                        {discoveryError ? (
+                          <span>{discoveryError}</span>
+                        ) : (
+                          discoveryIssues.map((item) => (
+                            <span key={`${item.toolId}:${item.sourcePath}`}>
+                              {TOOL_LABELS[item.toolId]}（{formatCompactPath(item.sourcePath)}）：{item.message}
+                            </span>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
           )}
         </>
       )}

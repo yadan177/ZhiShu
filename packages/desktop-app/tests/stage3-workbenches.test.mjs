@@ -117,6 +117,28 @@ test("M2-S03/S03a MCP 协议收敛、外部指纹与宿主插件优先拦截、�
     "env_ref",
   );
   assert.deepEqual(refValues, { FEISHU_APP_ID: "FEISHU_APP_ID", FEISHU_APP_SECRET: "FEISHU_APP_SECRET" });
+
+  // 外部 MCP 分组、精简路径、中性来源标签与参数计数摘要（不平铺长环境变量名）
+  assert.equal(mcpUi.formatShortMcpTransport("streamable-http"), "HTTP");
+  assert.equal(mcpUi.formatCompactPath("/Users/demo/.codex/config.toml"), "~/.codex/config.toml");
+  assert.equal(mcpUi.formatExternalMcpSource({ source: "config" }), "手动配置");
+  assert.equal(mcpUi.formatExternalMcpSource({ source: "host-plugin", pluginId: "figma" }), "figma 插件自带");
+  assert.deepEqual(mcpUi.formatExternalMcpParamSummary({ envKeys: ["A", "B", "C"], headerKeys: ["Authorization"] }), {
+    label: "4 项参数",
+    title: "A, B, C, Authorization",
+  });
+  assert.deepEqual(mcpUi.formatExternalMcpParamSummary({ envKeys: [], headerKeys: [] }), {});
+  const grouped = mcpUi.groupExternalMcpsByTool([
+    { id: "node_repl", toolId: "codex", source: "config", sourcePath: "/Users/demo/.codex/config.toml", transport: "stdio", managed: false, readonly: true, matches: [], envKeys: ["A", "B"], headerKeys: [] },
+    { id: "chemistry-test", toolId: "antigravity", source: "config", sourcePath: "/Users/demo/.gemini/config/mcp_config.json", transport: "stdio", managed: false, readonly: true, matches: [], envKeys: [], headerKeys: [] },
+    { id: "feishu-openapi", toolId: "antigravity", source: "host-plugin", sourcePath: "/Users/demo/.gemini/config/plugins/feishu/mcp_config.json", pluginId: "feishu", transport: "stdio", managed: false, readonly: true, matches: [{ definitionId: "feishu-mcp", matchType: "fingerprint" }], matchedDefinitionId: "feishu-mcp", matchType: "fingerprint", envKeys: ["PATH"], headerKeys: [] },
+  ]);
+  assert.equal(grouped.length, 2);
+  assert.equal(grouped[0].toolId, "codex");
+  assert.equal(grouped[0].pathSummary, "~/.codex/config.toml");
+  assert.equal(grouped[1].toolId, "antigravity");
+  assert.equal(grouped[1].pathSummary, "~/.gemini/config/...");
+  assert.equal(grouped[1].items[0].id, "feishu-openapi");
 });
 
 test("内置预设飞书 MCP 支持通过 credentialMode=env_ref 零明文落盘写入（AC-11.11）", async () => {

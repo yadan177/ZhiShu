@@ -17,6 +17,70 @@ export function formatMcpTransport(transport: McpServerDefinition["transport"]):
   return transport === "stdio" ? "stdio" : "Streamable HTTP";
 }
 
+export function formatShortMcpTransport(transport: McpServerDefinition["transport"]): string {
+  return transport === "stdio" ? "stdio" : "HTTP";
+}
+
+export function formatCompactPath(rawPath: string): string {
+  const unixHome = /^\/(?:Users|home)\/[^/]+(\/.*)?$/.exec(rawPath);
+  if (unixHome) return `~${unixHome[1] ?? ""}`;
+  const winHome = /^[A-Za-z]:\\Users\\[^\\]+(\\.*)?$/.exec(rawPath);
+  if (winHome) return `~${(winHome[1] ?? "").replace(/\\/g, "/")}`;
+  const sandboxHome = /\/user-home(\/.*)?$/.exec(rawPath);
+  if (sandboxHome) return `~${sandboxHome[1] ?? ""}`;
+  return rawPath;
+}
+
+export function formatExternalMcpSource(entry: Pick<ExternalMcpRecord, "source" | "pluginId">): string {
+  if (entry.source === "host-plugin") {
+    return entry.pluginId ? `${entry.pluginId} 插件自带` : "插件自带";
+  }
+  return "手动配置";
+}
+
+export function formatExternalMcpParamSummary(
+  entry: Pick<ExternalMcpRecord, "envKeys" | "headerKeys">,
+): { label?: string; title?: string } {
+  const keys = [...entry.envKeys, ...entry.headerKeys];
+  if (keys.length === 0) return {};
+  return {
+    label: `${keys.length} 项参数`,
+    title: keys.join(", "),
+  };
+}
+
+export interface ExternalMcpToolGroup {
+  toolId: McpToolId;
+  pathSummary: string;
+  items: ExternalMcpRecord[];
+}
+
+/** 按终端分组整理外部未纳管 MCP：同类命中排在前面，收敛分组路径，避免每行重复展示绝对路径。 */
+export function groupExternalMcpsByTool(servers: readonly ExternalMcpRecord[]): ExternalMcpToolGroup[] {
+  const order: McpToolId[] = ["codex", "antigravity"];
+  const groups: ExternalMcpToolGroup[] = [];
+  for (const toolId of order) {
+    const items = servers
+      .filter((entry) => entry.toolId === toolId)
+      .sort((a, b) => {
+        const matchDelta = Number(Boolean(b.matchedDefinitionId)) - Number(Boolean(a.matchedDefinitionId));
+        if (matchDelta !== 0) return matchDelta;
+        const sourceDelta = Number(b.source === "host-plugin") - Number(a.source === "host-plugin");
+        if (sourceDelta !== 0) return sourceDelta;
+        return a.id.localeCompare(b.id);
+      });
+    if (items.length === 0) continue;
+    const uniquePaths = [...new Set(items.map((item) => formatCompactPath(item.sourcePath)))];
+    const pathSummary = uniquePaths.length === 1
+      ? uniquePaths[0]!
+      : toolId === "antigravity"
+        ? "~/.gemini/config/..."
+        : "~/.codex/...";
+    groups.push({ toolId, pathSummary, items });
+  }
+  return groups;
+}
+
 export function effectiveMcpAuthMode(server: Pick<McpServerDefinition, "transport" | "authMode" | "envSchema">): McpAuthMode {
   if (server.authMode) return server.authMode;
   if (server.envSchema.length === 0) return "none";

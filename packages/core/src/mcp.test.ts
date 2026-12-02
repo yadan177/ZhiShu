@@ -91,6 +91,45 @@ test("双源与宿主插件扫描：同名/包指纹/规范化 URL 匹配，受�
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("Antigravity 宿主插件兼容 mcp_config.json 与 mcp.json 去重，拒绝越界或非清单引用", async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "zhishu-mcp-plugin-manifest-")));
+  try {
+    const figma = path.join(root, ".gemini/config/plugins/figma");
+    const feishu = path.join(root, ".gemini/config/plugins/feishu");
+    await mkdir(figma, { recursive: true });
+    await mkdir(feishu, { recursive: true });
+    // plugin.json 指向可选的相对子目录 mcp_config.json（不存在时安全跳过），同时根目录存在 mcp_config.json 与 mcp.json 同名声明应去重保留前者
+    await writeFile(path.join(figma, "plugin.json"), JSON.stringify({ name: "figma", mcpServers: "./.antigravity-plugin/mcp_config.json" }));
+    await writeFile(path.join(figma, "mcp_config.json"), JSON.stringify({ mcpServers: { figma: { serverUrl: "https://mcp.figma.com/mcp" } } }));
+    await writeFile(path.join(figma, "mcp.json"), JSON.stringify({ mcpServers: { figma: { serverUrl: "https://mcp.figma.com/mcp" } } }));
+    await writeFile(path.join(feishu, "plugin.json"), JSON.stringify({ name: "feishu" }));
+    await writeFile(path.join(feishu, "mcp_config.json"), JSON.stringify({ mcpServers: { "feishu-openapi": { command: "npx", args: ["-y", "@larksuiteoapi/lark-mcp", "mcp"] } } }));
+
+    const result = await discoverExternalMcps({ userHome: root, toolId: "antigravity" });
+    assert.deepEqual(result.issues, []);
+    assert.equal(result.servers.length, 2);
+    const figmaEntry = result.servers.find((item) => item.id === "figma");
+    assert.equal(figmaEntry?.source, "host-plugin");
+    assert.equal(figmaEntry?.pluginId, "figma");
+    assert.equal(figmaEntry?.transport, "streamable-http");
+    assert.ok(figmaEntry?.sourcePath.endsWith("mcp_config.json"));
+    const feishuEntry = result.servers.find((item) => item.id === "feishu-openapi");
+    assert.equal(feishuEntry?.source, "host-plugin");
+    assert.equal(feishuEntry?.matchedDefinitionId, "feishu-mcp");
+    assert.equal(feishuEntry?.matchType, "fingerprint");
+
+    // 越界路径和非允许清单文件名仍必须拦截报错
+    const unsafeTraversal = path.join(root, ".gemini/config/plugins/bad-path");
+    const unsafeName = path.join(root, ".gemini/config/plugins/bad-name");
+    await mkdir(unsafeTraversal, { recursive: true });
+    await mkdir(unsafeName, { recursive: true });
+    await writeFile(path.join(unsafeTraversal, "plugin.json"), JSON.stringify({ name: "bad-path", mcpServers: "../figma/mcp_config.json" }));
+    await writeFile(path.join(unsafeName, "plugin.json"), JSON.stringify({ name: "bad-name", mcpServers: "./arbitrary.json" }));
+    const blocked = await discoverExternalMcps({ userHome: root, toolId: "antigravity" });
+    assert.equal(blocked.issues.length, 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("显式 HTTP initialize 分类 OAuth、静态认证与不可达；短超时取消且结果不回显服务正文", async () => {
   const definition: McpServerDefinition = { schemaVersion: 1, id: "remote", title: "Remote", version: "1.0.0", transport: "streamable-http", url: "https://mcp.example/mcp", authMode: "http_header", envSchema: [{ key: "Authorization", label: "Token", required: true, secret: true }] };
   const secret = "secret-never-returned";

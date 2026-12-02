@@ -37,6 +37,7 @@ export interface McpDiscoveryOptions {
 }
 
 const object = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const PLUGIN_MCP_FILENAMES = new Set([".mcp.json", "mcp.json", "mcp_config.json"]);
 
 /** 限量读取并校验全部祖先目录，不执行配置或插件入口。 */
 async function readConfig(file: string): Promise<string | undefined> {
@@ -170,7 +171,7 @@ export async function discoverExternalMcps(options: McpDiscoveryOptions): Promis
         const referenced = path.resolve(path.dirname(file), parsed.mcpServers);
         const relative = path.relative(path.dirname(file), referenced);
         if (relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("插件 MCP 清单路径越界");
-        if (referenced !== file && path.basename(referenced) !== ".mcp.json") throw new Error("插件 MCP 清单仅支持 .mcp.json");
+        if (referenced !== file && !PLUGIN_MCP_FILENAMES.has(path.basename(referenced))) throw new Error("插件 MCP 清单仅支持 .mcp.json / mcp.json / mcp_config.json");
         if (referenced !== file) await scan(toolId, referenced, pluginId);
       }
     } catch {
@@ -187,13 +188,20 @@ export async function discoverExternalMcps(options: McpDiscoveryOptions): Promis
       const entries = await readdir(plugins, { withFileTypes: true });
       for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
         if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
-        for (const name of ["plugin.json", ".mcp.json"]) await scan("antigravity", path.join(plugins, entry.name, name), entry.name);
+        for (const name of ["plugin.json", "mcp_config.json", ".mcp.json", "mcp.json"]) await scan("antigravity", path.join(plugins, entry.name, name), entry.name);
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") result.issues.push({ toolId: "antigravity", sourcePath: plugins, message: "宿主插件目录不可安全读取" });
     }
   }
-  // 清单引用和直接扫描可能发现同一声明，按真实来源文件去重。
-  result.servers = [...new Map(result.servers.map((item) => [`${item.toolId}:${item.sourcePath}:${item.id}`, item])).values()];
+  // 同一宿主插件可能同时附带 mcp_config.json 与 mcp.json / .mcp.json 声明，按插件与服务 ID 去重，保留首个有效来源。
+  const deduped = new Map<string, ExternalMcpRecord>();
+  for (const item of result.servers) {
+    const key = item.source === "host-plugin" && item.pluginId
+      ? `${item.toolId}:host-plugin:${item.pluginId}:${item.id}`
+      : `${item.toolId}:${item.sourcePath}:${item.id}`;
+    if (!deduped.has(key)) deduped.set(key, item);
+  }
+  result.servers = [...deduped.values()];
   return result;
 }
