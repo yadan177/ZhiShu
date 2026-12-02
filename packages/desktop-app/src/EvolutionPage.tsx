@@ -216,6 +216,7 @@ export function EvolutionPage({
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string>();
   const [guide, setGuide] = useState(guideRequest > 0);
+  const [guideCopied, setGuideCopied] = useState(false);
   const [reviewer, setReviewer] = useState<{ available: boolean; label: string; detail: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -225,7 +226,8 @@ export function EvolutionPage({
   const alive = useRef(true);
   const inFlight = useRef(false);
   const loadSequence = useRef(0);
-  const guideInput = useRef<HTMLTextAreaElement>(null);
+  const guideDialogRef = useRef<HTMLElement>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const active = items.find((item) => item.id === selected);
 
@@ -270,10 +272,23 @@ export function EvolutionPage({
   }, [api, onBusyChange, reload]);
 
   useEffect(() => {
-    if (!guide) return;
-    const previous = document.activeElement as HTMLElement | null;
-    guideInput.current?.focus();
-    return () => previous?.focus();
+    if (!guide) {
+      setGuideCopied(false);
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+      return;
+    }
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    guideDialogRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+      previous?.focus({ preventScroll: true });
+    };
   }, [guide]);
 
   useEffect(() => {
@@ -639,9 +654,8 @@ export function EvolutionPage({
               ))}
             </div>
             <label className="improvement-search">
-              <MagnifyingGlass size={16} />
+              <MagnifyingGlass size={15} aria-hidden="true" />
               <input
-                className="form-input"
                 type="search"
                 aria-label="搜索改进包"
                 placeholder="搜索改进包"
@@ -727,7 +741,7 @@ export function EvolutionPage({
               const controls = event.currentTarget.querySelectorAll<HTMLElement>("button, textarea");
               const first = controls[0];
               const last = controls[controls.length - 1];
-              if (event.shiftKey && document.activeElement === first) {
+              if (event.shiftKey && (document.activeElement === first || document.activeElement === guideDialogRef.current)) {
                 event.preventDefault();
                 last?.focus();
               } else if (!event.shiftKey && document.activeElement === last) {
@@ -737,7 +751,14 @@ export function EvolutionPage({
             }
           }}
         >
-          <section className="modal" role="dialog" aria-modal="true" aria-labelledby="capture-guide-title">
+          <section
+            ref={guideDialogRef}
+            tabIndex={-1}
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="capture-guide-title"
+          >
             <header className="modal-header">
               <div className="tools-list-header-left">
                 <h2 id="capture-guide-title">沉淀指引</h2>
@@ -749,7 +770,6 @@ export function EvolutionPage({
             </header>
             <div className="modal-body">
               <textarea
-                ref={guideInput}
                 className="form-input capture-prompt"
                 readOnly
                 aria-label="沉淀提示词"
@@ -767,13 +787,28 @@ export function EvolutionPage({
                   void navigator.clipboard
                     .writeText(CAPTURE_PROMPT)
                     .then(() => {
-                      if (alive.current) setNotice("已复制沉淀提示词");
+                      if (!alive.current) return;
+                      setNotice("已复制沉淀提示词");
+                      setGuideCopied(true);
+                      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+                      copyTimerRef.current = setTimeout(() => {
+                        if (alive.current) setGuideCopied(false);
+                      }, 2000);
                     })
                     .catch(() => setError("复制失败，请手动选择并复制提示词"));
                 }}
               >
-                <Copy size={15} aria-hidden="true" />
-                复制提示词
+                {guideCopied ? (
+                  <>
+                    <Check size={15} aria-hidden="true" />
+                    已复制提示词
+                  </>
+                ) : (
+                  <>
+                    <Copy size={15} aria-hidden="true" />
+                    复制提示词
+                  </>
+                )}
               </button>
             </footer>
           </section>

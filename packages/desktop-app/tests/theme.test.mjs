@@ -65,3 +65,14 @@ test("CSS 两模均定义指定的 34 个语义值，兼容别名无固定白底
   for (const [alias, target] of [["bg-muted", "bg-subtle"], ["status-enterprise-bg", "status-org-bg"], ["border-strong", "border-default"]]) assert.ok(css.includes(`--color-${alias}: var(--color-${target})`));
   assert.doesNotMatch(css.slice(css.indexOf("/* ===== Desktop Shell")), /#[\da-f]{3,8}\b/gi);
 });
+
+test("CSS 通用 textarea 基线不使用高权重元素选择器覆盖沉淀指引提示词高度，且不给 tabindex=-1 弹窗画外焦点框", async () => {
+  const css = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /^textarea\.form-input\b/m);
+  assert.match(css, /:where\(textarea\)\.form-input\s*\{[^}]*min-height:\s*84px;/s);
+  const captureRule = css.match(/\.capture-prompt\s*\{([^}]+)\}/);
+  assert.ok(captureRule, "missing .capture-prompt rule");
+  const minHeight = Number(captureRule[1].match(/min-height:\s*(\d+)px/)?.[1] ?? 0);
+  assert.ok(minHeight >= 400, `expected .capture-prompt min-height >= 400px, got ${minHeight}`);
+  assert.match(css, /\[tabindex\]:not\(\[tabindex="-1"\]\):focus-visible/);
+});
