@@ -2,13 +2,20 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { antigravityMcpConfigPath } from "../../../adapters/antigravity/user-assets.ts";
+import { antigravityMcpConfigPath, antigravityMcpDiscoveryPaths, antigravityPluginRoot } from "../../../adapters/antigravity/user-assets.ts";
 import { codexMcpConfigPath } from "../../../adapters/codex/user-assets.ts";
 import {
   FEISHU_MCP_PRESET,
   McpConfigEngine,
   assertAssetDirectory,
   assertMcpServerDefinition,
+  discoverExternalMcps,
+  checkStdioRuntime,
+  testMcpConnection,
+  type McpConnectionOptions,
+  type McpConnectionResult,
+  type McpDiscoveryResult,
+  type StdioRuntimeResult,
   type McpPreview,
   type McpReceipt,
   type McpServerDefinition,
@@ -23,7 +30,7 @@ export interface LegacyMcpCandidate {
   id: string;
   title: string;
   version: string;
-  transport: "stdio" | "http";
+  transport: McpServerDefinition["transport"];
   targetPath: string;
   originLabel: string;
   issues: string[];
@@ -39,12 +46,32 @@ interface McpOperationsOptions {
   userHome?: string;
   codexHome?: string;
   legacyReceiptDirs?: string[];
+  fetch?: typeof fetch;
 }
 
 const SUPPORTED_MCP_TOOLS: readonly McpToolId[] = ["antigravity", "codex"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** 目录仅保存定义元数据，丢弃导入内容中未声明的 env、headers 等凭据容器。 */
+function catalogDefinition(value: McpServerDefinition): McpServerDefinition {
+  return {
+    schemaVersion: 1, id: value.id, title: value.title, version: value.version, transport: value.transport,
+    ...(value.command !== undefined ? { command: value.command } : {}),
+    ...(value.args !== undefined ? { args: [...value.args] } : {}),
+    ...(value.url !== undefined ? { url: value.url } : {}),
+    ...(value.authMode !== undefined ? { authMode: value.authMode } : {}),
+    ...(value.credentialMode !== undefined ? { credentialMode: value.credentialMode } : {}),
+    ...(value.fingerprints !== undefined ? { fingerprints: [...value.fingerprints] } : {}),
+    envSchema: value.envSchema.map((field) => ({ key: field.key, label: field.label,
+      ...(field.required !== undefined ? { required: field.required } : {}),
+      ...(field.secret !== undefined ? { secret: field.secret } : {}),
+      ...(field.placeholder !== undefined ? { placeholder: field.placeholder } : {}),
+    })),
+    preset: false,
+  };
 }
 
 async function fileExists(filePath: string): Promise<boolean> {
@@ -110,14 +137,15 @@ export class McpOperations {
     if (!(await fileExists(this.catalogFile))) return [];
     const info = await lstat(this.catalogFile);
     if (!info.isFile() || info.isSymbolicLink()) throw new Error("MCP 目录文件不是普通文件");
-    const parsed: unknown = JSON.parse(await readFile(this.catalogFile, "utf8"));
+    let parsed: unknown;
+    try { parsed = JSON.parse(await readFile(this.catalogFile, "utf8")); } catch { throw new Error("MCP 目录文件不可安全读取或解析"); }
     if (!isRecord(parsed) || parsed.schemaVersion !== 1 || !Array.isArray(parsed.servers)) {
       throw new Error("MCP 目录文件格式损坏");
     }
     const items: McpServerDefinition[] = [];
     for (const entry of parsed.servers) {
       assertMcpServerDefinition(entry);
-      if (entry.id !== FEISHU_MCP_PRESET.id) items.push({ ...entry, preset: false });
+      if (entry.id !== FEISHU_MCP_PRESET.id) items.push(catalogDefinition(entry));
     }
     return items.sort((left, right) => left.title.localeCompare(right.title));
   }
@@ -148,6 +176,31 @@ export class McpOperations {
     return this.enqueueRead(() => this.listCatalogUnlocked());
   }
 
+  private async discoverUnlocked(toolId?: McpToolId): Promise<McpDiscoveryResult> {
+    const userHome = this.options.userHome ?? os.homedir();
+    return discoverExternalMcps({
+      userHome,
+      codexHome: path.dirname(this.targets.codex),
+      toolId,
+      catalog: await this.listCatalogUnlocked(),
+      managed: await this.engine.list(toolId),
+      antigravityConfigPaths: antigravityMcpDiscoveryPaths(userHome),
+      antigravityPluginsRoot: antigravityPluginRoot(userHome),
+    });
+  }
+
+  discoverExternalMcps(options: { toolId?: McpToolId } = {}): Promise<McpDiscoveryResult> {
+    if (!isRecord(options) || (options.toolId !== undefined && !SUPPORTED_MCP_TOOLS.includes(options.toolId))) throw new Error("MCP 探测参数无效");
+    return this.enqueueRead(() => this.discoverUnlocked(options.toolId));
+  }
+
+  checkStdioRuntime(command: string): Promise<StdioRuntimeResult> { return checkStdioRuntime(command); }
+
+  testMcpConnection(definition: McpServerDefinition, envValues: Record<string, string> = {}, options: Pick<McpConnectionOptions, "allowSpawn" | "timeoutMs"> = {}): Promise<McpConnectionResult> {
+    // fetch、环境与运行时依赖只能由主进程注入，不能接受渲染进程传入。
+    return testMcpConnection(definition, envValues, { allowSpawn: options.allowSpawn, timeoutMs: options.timeoutMs, fetch: this.options.fetch });
+  }
+
   async saveCustomServer(
     definition: McpServerDefinition,
     options: { updateExisting?: boolean } = {},
@@ -162,7 +215,7 @@ export class McpOperations {
       if (existsAlready && !options.updateExisting) {
         throw new Error(`自定义 MCP「${definition.id}」已存在，请更换标识或使用编辑功能`);
       }
-      const next = [...existing.filter((item) => item.id !== definition.id), { ...definition, preset: false }];
+      const next = [...existing.filter((item) => item.id !== definition.id), catalogDefinition(definition)];
       await this.writeCustomServers(next);
       return this.listCatalogUnlocked();
     });
@@ -232,7 +285,7 @@ export class McpOperations {
             typeof raw.title !== "string" ||
             typeof raw.version !== "string" ||
             typeof raw.targetPath !== "string" ||
-            (raw.transport !== "stdio" && raw.transport !== "http") ||
+            (raw.transport !== "stdio" && raw.transport !== "http" && raw.transport !== "streamable-http") ||
             typeof raw.installedAt !== "string" ||
             typeof raw.managedEntryDigest !== "string" ||
             !/^sha256:[a-f0-9]{64}$/.test(raw.managedEntryDigest) ||
@@ -306,7 +359,7 @@ export class McpOperations {
     serverId: string,
     toolId: McpToolId,
     envValues: Record<string, string> = {},
-    options: { force?: boolean } = {},
+    options: { force?: boolean; credentialMode?: "inline_local" | "env_ref" } = {},
   ): Promise<McpPreview> {
     return this.serialized(async () => {
       const catalog = await this.listCatalogUnlocked();
@@ -322,12 +375,15 @@ export class McpOperations {
             version: installed.version,
             transport: installed.transport,
             command: installed.transport === "stdio" ? "unused" : undefined,
-            url: installed.transport === "http" ? "https://localhost" : undefined,
+            url: installed.transport !== "stdio" ? "https://localhost" : undefined,
             envSchema: [],
           };
         }
       }
       if (!definition) throw new Error(`未找到 MCP 定义：${serverId}`);
+      if (options.credentialMode && action !== "uninstall") {
+        definition = { ...definition, credentialMode: options.credentialMode };
+      }
       const allSchemas = new Map(catalog.map((item) => [item.id, item.envSchema] as const));
       const allSecretKeys = new Map<string, string[]>();
       for (const rec of installedList) {
@@ -336,11 +392,18 @@ export class McpOperations {
           allSecretKeys.set(rec.id, [...new Set([...prev, ...rec.secretKeys])]);
         }
       }
-      return this.engine.preview(action, toolId, definition, envValues, {
+      const preview = await this.engine.preview(action, toolId, definition, envValues, {
         allowConflictOverride: options.force === true,
         allSchemas,
         allSecretKeys,
       });
+      if (action !== "uninstall") {
+        const existing = (await this.discoverUnlocked(toolId)).servers.filter((entry) => !entry.managed && entry.matches.some((match) => match.definitionId === definition!.id));
+        for (const entry of existing) {
+          if (entry.source === "host-plugin" || !options.force) preview.conflicts.push(entry.source === "host-plugin" ? "宿主插件已提供同款 MCP，只读来源禁止重复下发" : "目标 IDE 已有同款 MCP，请先审查外部配置处置方式");
+        }
+      }
+      return preview;
     });
   }
 

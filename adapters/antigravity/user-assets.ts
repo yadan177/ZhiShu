@@ -17,6 +17,11 @@ export function antigravityMcpConfigPath(userHome: string): string {
   return path.join(antigravityConfigRoot(userHome), "mcp_config.json");
 }
 
+/** 探测兼容两个宿主路径，受管写入继续沿用现有配置路径。 */
+export function antigravityMcpDiscoveryPaths(userHome: string): string[] {
+  return [antigravityMcpConfigPath(userHome), path.join(userHome, ".gemini", "antigravity", "mcp_config.json")];
+}
+
 export function antigravityDelivery(
   source: { kind: string; name: string; version: string },
   files: Map<string, Buffer>,

@@ -18,6 +18,8 @@ for (const name of required) assert.ok(existsSync(path.join(root, "release", nam
 if (mac) {
   const appPath = path.join(root, "release", "mac-arm64", `${productName}.app`);
   assert.ok(existsSync(path.join(appPath, "Contents", "_CodeSignature", "CodeResources")), "macOS 应用缺少 _CodeSignature/CodeResources 签名封存文件");
+  assert.ok(existsSync(path.join(appPath, "Contents", "Resources", "docs", "llms.txt")), "macOS 应用缺少随包官方产品文档索引 Resources/docs/llms.txt");
+  assert.ok(existsSync(path.join(appPath, "Contents", "Resources", "docs", "01-快速开始.md")), "macOS 应用缺少随包官方产品文档章节 Resources/docs/01-快速开始.md");
   execFileSync("codesign", ["--verify", "--deep", "--strict", "--verbose=2", appPath], { stdio: "inherit" });
 }
 if (windows && !manual) {

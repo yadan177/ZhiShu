@@ -20,6 +20,7 @@ const ACTION_LABEL = {
 export function PreviewDialog({ preview, busy, error, onClose, onApply }: PreviewDialogProps) {
   const [selected, setSelected] = useState(0);
   const dialogRef = useRef<HTMLElement>(null);
+  const submitted = useRef(false);
   const current = preview.changes[selected];
 
   useEffect(() => {
@@ -31,10 +32,18 @@ export function PreviewDialog({ preview, busy, error, onClose, onApply }: Previe
   }, []);
 
   useEffect(() => {
+    if (!busy) submitted.current = false;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !busy) {
         event.preventDefault();
         onClose();
+      }
+      if (event.key === "Tab") {
+        const controls = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled), [tabindex='0']") ?? []);
+        const first = controls[0], last = controls.at(-1);
+        if (!first) { event.preventDefault(); dialogRef.current?.focus(); }
+        else if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) { event.preventDefault(); last?.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -43,14 +52,14 @@ export function PreviewDialog({ preview, busy, error, onClose, onApply }: Previe
 
   const title =
     preview.kind === "install"
-      ? "安装预览"
+      ? "安装变更"
       : preview.kind === "update"
         ? "更新变更"
         : preview.kind === "repair"
-          ? "覆盖修复预览"
+          ? "覆盖修复变更"
           : preview.kind === "force-uninstall"
-            ? "强制卸载预览"
-            : "卸载预览";
+            ? "强制卸载范围"
+            : "卸载范围";
   const confirmLabel =
     preview.kind === "install"
       ? APP_COPY.actions.confirmInstall
@@ -78,6 +87,7 @@ export function PreviewDialog({ preview, busy, error, onClose, onApply }: Previe
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        aria-busy={busy}
       >
         <header className="modal-header">
           <h2>{title}</h2>
@@ -159,13 +169,13 @@ export function PreviewDialog({ preview, busy, error, onClose, onApply }: Previe
                 {current.before !== undefined && (
                   <div>
                     <span>原内容</span>
-                    <pre>{current.before}</pre>
+                    <pre className="diff-before">{comparisonLines(current.before, current.after, "remove")}</pre>
                   </div>
                 )}
                 {current.after !== undefined && (
                   <div>
                     <span>变更后</span>
-                    <pre>{current.after}</pre>
+                    <pre className="diff-after">{comparisonLines(current.after, current.before, "add")}</pre>
                   </div>
                 )}
               </div>
@@ -191,7 +201,7 @@ export function PreviewDialog({ preview, busy, error, onClose, onApply }: Previe
           <button
             type="button"
             className={isDangerAction ? "danger-button" : "primary-button"}
-            onClick={onApply}
+            onClick={() => { if (!busy && !submitted.current) { submitted.current = true; onApply(); } }}
             disabled={busy || preview.conflicts.length > 0 || preview.changes.length === 0}
           >
             {busy ? APP_COPY.actions.processing : confirmLabel}
@@ -200,4 +210,16 @@ export function PreviewDialog({ preview, busy, error, onClose, onApply }: Previe
       </section>
     </div>
   );
+}
+
+/** 高亮替换区间，共同前后缀保持中性；行内容始终通过 React 文本转义。 */
+function comparisonLines(text: string, other: string | undefined, action: "add" | "remove") {
+  const lines = text.split("\n"), opposite = other?.split("\n") ?? [];
+  let start = 0, end = 0;
+  while (start < Math.min(lines.length, opposite.length) && lines[start] === opposite[start]) start++;
+  while (end < Math.min(lines.length, opposite.length) - start && lines[lines.length - 1 - end] === opposite[opposite.length - 1 - end]) end++;
+  return lines.map((line, index) => {
+    const changed = index >= start && index < lines.length - end;
+    return <span className={`diff-line${changed ? ` diff-line--${action}` : ""}`} key={index}><span aria-hidden="true">{changed ? action === "add" ? "+ " : "− " : "  "}</span>{line}{index < lines.length - 1 ? "\n" : ""}</span>;
+  });
 }

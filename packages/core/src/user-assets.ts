@@ -13,6 +13,7 @@ export interface UserAssetReceipt extends InstalledAsset {
   destination: string;
   sourceKey: string;
   sourceDigest: string;
+  sourceOrigin?: "official" | "local";
   title: string;
   managedModes?: Record<string, number>;
   host?: { pluginId: string; cachePath: string; activePath?: string; files: Record<string, string> };
@@ -22,6 +23,7 @@ export interface UserAssetDelivery {
   destination: string;
   sourceKey: string;
   sourceDigest: string;
+  sourceOrigin?: "official" | "local";
   files: AssetFiles;
 }
 export interface UserAssetPreview {
@@ -191,15 +193,21 @@ export class UserAssetStore {
     this.destination(ideId, value.destination);
     return { value, text };
   }
-  async list(): Promise<UserAssetReceipt[]> {
+  async list(onInvalid?: (ideId: string, id: string) => void, ideFilter?: string): Promise<UserAssetReceipt[]> {
     await assertAssetDirectory(this.stateRoot);
     if (!await present(this.stateRoot)) return [];
     const records: UserAssetReceipt[] = [];
     for (const entry of await readdir(this.stateRoot)) {
       const match = /^([a-z0-9-]+)--([a-z0-9-]+)\.json$/.exec(entry);
       if (match && match[1] && match[2]) {
-        const loaded = (await this.receipt(match[1], match[2])).value;
-        if (loaded) records.push(loaded);
+        if (ideFilter && match[1] !== ideFilter) continue;
+        try {
+          const loaded = (await this.receipt(match[1], match[2])).value;
+          if (loaded) records.push(loaded);
+        } catch (error) {
+          if (!onInvalid) throw error;
+          onInvalid(match[1], match[2]);
+        }
       }
     }
     return records;
@@ -251,7 +259,7 @@ export class UserAssetStore {
     action: UserAssetPreview["action"],
     ideId: string,
     delivery: UserAssetDelivery,
-    options: { allowConflictOverride?: boolean } = {},
+    options: { allowConflictOverride?: boolean; retainPending?: boolean } = {},
   ): Promise<UserAssetPreview> {
     const allowConflictOverride = options.allowConflictOverride === true;
     assertAssetManifest(delivery.manifest);
@@ -291,7 +299,8 @@ export class UserAssetStore {
     }
     const preview = { token: randomUUID(), action, ideId, title: delivery.manifest.title, version: delivery.manifest.version,
       destination: delivery.destination, changes, retainedPaths: effectiveRetained, conflicts };
-    this.pending.clear();
+    // 批量审查保留各目标的独立快照，应用时仍持同一磁盘写锁逐项复核。
+    if (!options.retainPending) this.pending.clear();
     this.pending.set(preview.token, { preview, delivery, previous: existingReceipt, receiptText: record.text, before });
     return preview;
   }
@@ -327,6 +336,11 @@ export class UserAssetStore {
       }
       // 卸载原生插件前仍需保留旧市场目录与源文件，供宿主 CLI 完成注销。
       if (effect && preview.action === "uninstall") { effectStarted = true; await effect(undefined, previous); }
+      // 暂存文件写入可能耗时，替换目录前仍持写锁再次核对目标与回执。
+      if ((await this.receipt(preview.ideId, delivery.manifest.id)).text !== pending.receiptText || fingerprint(await readAssetFiles(delivery.destination)) !== fingerprint(before)) {
+        this.pending.delete(token);
+        throw new Error("安装内容在预览后发生变化，请重新预览");
+      }
       hadDestination = await present(delivery.destination);
       if (hadDestination) { await rename(delivery.destination, backup); movedOld = true; }
       await rename(staging, delivery.destination); swapped = true;
@@ -334,6 +348,7 @@ export class UserAssetStore {
         id: delivery.manifest.id, kind: delivery.manifest.kind, title: delivery.manifest.title, version: delivery.manifest.version,
         target: { ideId: preview.ideId, scope: "ide-user" }, installedAt: new Date().toISOString(),
         destination: delivery.destination, sourceKey: delivery.sourceKey, sourceDigest: delivery.sourceDigest,
+        ...(delivery.sourceOrigin ? { sourceOrigin: delivery.sourceOrigin } : {}),
         managedFiles: assetFileHashes(delivery.files),
         managedModes: process.platform === "win32" ? undefined : Object.fromEntries([...delivery.files].map(([file, data]) => [file, fileMode(data)])),
       };

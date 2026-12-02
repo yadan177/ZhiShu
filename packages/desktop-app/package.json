@@ -1,6 +1,6 @@
 {
   "name": "zhishu-desktop",
-  "version": "2.3.3",
+  "version": "2.4.0",
   "private": true,
   "description": "智枢桌面版",
   "main": "build/main.cjs",
@@ -35,7 +35,7 @@
   "build": {
     "appId": "cn.zhinao.zhishu",
     "productName": "智枢",
-    "buildVersion": "2.3.3",
+    "buildVersion": "2.4.0",
     "directories": {
       "output": "release"
     },
@@ -48,6 +48,11 @@
       "package.json"
     ],
     "extraResources": [
+      {
+        "from": "../../项目文档/产品文档/官方产品文档",
+        "to": "docs",
+        "filter": ["llms.txt", "0[1-5]-*.md"]
+      },
       {
         "from": "../../plugins",
         "to": "plugins",

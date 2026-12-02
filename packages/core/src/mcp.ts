@@ -3,7 +3,12 @@ import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/
 import path from "node:path";
 import { assertAssetDirectory } from "./user-assets.js";
 
+export * from "./mcp-discovery.js";
+export * from "./mcp-connection.js";
+
 export type McpToolId = "antigravity" | "codex";
+/** 旧值 http 兼容为 Streamable HTTP，不代表旧版 HTTP+SSE。 */
+export type McpTransport = "stdio" | "streamable-http" | "http";
 
 export interface McpEnvField {
   key: string;
@@ -18,7 +23,10 @@ export interface McpServerDefinition {
   id: string;
   title: string;
   version: string;
-  transport: "stdio" | "http";
+  transport: McpTransport;
+  authMode?: "none" | "env_secret" | "http_header" | "oauth_host";
+  credentialMode?: "inline_local" | "env_ref";
+  fingerprints?: string[];
   command?: string;
   args?: string[];
   url?: string;
@@ -33,7 +41,7 @@ export interface McpReceipt {
   version: string;
   toolId: McpToolId;
   targetPath: string;
-  transport: "stdio" | "http";
+  transport: McpTransport;
   installedAt: string;
   managedEntryDigest: string;
   envKeys: string[];
@@ -66,6 +74,7 @@ export const FEISHU_MCP_PRESET: McpServerDefinition = {
     { key: "FEISHU_APP_SECRET", label: "飞书 App Secret", required: true, secret: true, placeholder: "仅存本机配置文件" },
   ],
   preset: true,
+  fingerprints: ["@larksuiteoapi/lark-mcp"],
 };
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -86,9 +95,9 @@ function isPidAlive(pid: number): boolean {
   }
 }
 
-function isValidParamKey(key: string, transport: "stdio" | "http"): boolean {
+function isValidParamKey(key: string, transport: McpTransport): boolean {
   if (FORBIDDEN_KEYS.has(key)) return false;
-  return transport === "http" ? HTTP_HEADER_KEY_PATTERN.test(key) : ENV_KEY_PATTERN.test(key);
+  return transport === "stdio" ? ENV_KEY_PATTERN.test(key) : HTTP_HEADER_KEY_PATTERN.test(key);
 }
 
 function canonicalJsonValue(value: unknown): unknown {
@@ -144,10 +153,22 @@ function assertSafeUrl(urlText: string): void {
   } catch {
     throw new Error("MCP 远程地址不是合法 URL");
   }
-  const isLocalHttp = parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1" || parsed.hostname === "::1");
+  const isLocalHttp = parsed.protocol === "http:" && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(parsed.hostname);
   if (parsed.protocol !== "https:" && !isLocalHttp) {
     throw new Error("远程 MCP 地址必须使用 HTTPS（仅本机回环地址允许 HTTP）");
   }
+}
+
+function maskedEndpoint(value: string | undefined): string | undefined {
+  if (!value) return value;
+  try {
+    const url = new URL(value);
+    if (url.username) url.username = "redacted";
+    if (url.password) url.password = "redacted";
+    for (const key of new Set(url.searchParams.keys())) url.searchParams.set(key, "redacted");
+    if (url.hash) url.hash = "redacted";
+    return url.toString();
+  } catch { return "（端点已脱敏）"; }
 }
 
 export function assertMcpServerDefinition(value: unknown): asserts value is McpServerDefinition {
@@ -161,9 +182,13 @@ export function assertMcpServerDefinition(value: unknown): asserts value is McpS
   if (typeof value.version !== "string" || !VERSION_PATTERN.test(value.version)) {
     throw new Error("MCP 版本号无效");
   }
-  if (value.transport !== "stdio" && value.transport !== "http") {
-    throw new Error("MCP 传输方式仅支持 stdio 或 http");
+  if (value.transport !== "stdio" && value.transport !== "http" && value.transport !== "streamable-http") {
+    throw new Error("MCP 传输方式仅支持 stdio 或 streamable-http（兼容 http）");
   }
+  if (value.authMode !== undefined && (typeof value.authMode !== "string" || !["none", "env_secret", "http_header", "oauth_host"].includes(value.authMode))) throw new Error("MCP 认证方式无效");
+  if (value.credentialMode !== undefined && value.credentialMode !== "inline_local" && value.credentialMode !== "env_ref") throw new Error("MCP 凭据模式无效");
+  if (value.transport === "stdio" && (value.authMode === "oauth_host" || value.authMode === "http_header")) throw new Error("stdio 不支持 HTTP/OAuth 认证方式");
+  if (value.fingerprints !== undefined && (!Array.isArray(value.fingerprints) || value.fingerprints.length > 32 || value.fingerprints.some((item) => typeof item !== "string" || !item.trim() || item.length > 512 || /[\r\n\0]/.test(item)))) throw new Error("MCP 指纹声明无效");
   if (value.transport === "stdio") {
     if (typeof value.command !== "string" || !value.command.trim() || /[\r\n\0]/.test(value.command)) {
       throw new Error("stdio 类型 MCP 必须提供有效启动命令");
@@ -176,6 +201,10 @@ export function assertMcpServerDefinition(value: unknown): asserts value is McpS
       throw new Error("http 类型 MCP 必须提供远程地址");
     }
     assertSafeUrl(value.url);
+    if (value.credentialMode === "env_ref" || value.authMode === "oauth_host") {
+      const url = new URL(value.url);
+      if (url.username || url.password || [...url.searchParams.keys()].some((key) => SENSITIVE_KEY_PATTERN.test(key))) throw new Error("引用环境变量或宿主 OAuth 模式下，端点不能嵌入凭据");
+    }
   }
   if (!Array.isArray(value.envSchema)) {
     throw new Error("MCP 参数声明必须是数组");
@@ -183,21 +212,25 @@ export function assertMcpServerDefinition(value: unknown): asserts value is McpS
   const seenKeys = new Set<string>();
   for (const field of value.envSchema) {
     if (!isRecord(field) || typeof field.key !== "string" || !isValidParamKey(field.key, value.transport) ||
-      typeof field.label !== "string" || !field.label.trim() || seenKeys.has(field.key)) {
+      typeof field.label !== "string" || !field.label.trim() || seenKeys.has(field.key) ||
+      (field.required !== undefined && typeof field.required !== "boolean") || (field.secret !== undefined && typeof field.secret !== "boolean")) {
       throw new Error("MCP 参数声明包含非法或重复字段名");
     }
     seenKeys.add(field.key);
   }
 }
 
-function checkedEnvValues(definition: McpServerDefinition, rawEnv: Record<string, string>): Record<string, string> {
+/** env_ref 的值只能是变量名；未填写的 stdio 引用默认使用声明中的同名变量。 */
+export function checkedMcpEnvValues(definition: McpServerDefinition, rawEnv: Record<string, string>): Record<string, string> {
+  if (!isRecord(rawEnv)) throw new Error("MCP 参数必须是对象");
+  if (definition.authMode === "oauth_host") return {};
   const result: Record<string, string> = {};
   for (const field of definition.envSchema) {
-    const value = rawEnv[field.key] ?? "";
+    const value = rawEnv[field.key] ?? (definition.credentialMode === "env_ref" && ENV_KEY_PATTERN.test(field.key) ? field.key : "");
     if (typeof value !== "string" || /[\r\n\0]/.test(value)) {
       throw new Error(`参数 ${field.key} 包含非法换行或空字符`);
     }
-    if (field.required && !value.trim()) {
+    if (field.required && definition.authMode !== "none" && !value.trim()) {
       throw new Error(`请填写必填参数：${field.label}（${field.key}）`);
     }
     if (value) result[field.key] = value;
@@ -208,55 +241,77 @@ function checkedEnvValues(definition: McpServerDefinition, rawEnv: Record<string
     if (typeof value !== "string" || /[\r\n\0]/.test(value)) throw new Error(`参数 ${key} 内容不合法`);
     if (value) result[key] = value;
   }
+  if (definition.credentialMode === "env_ref") {
+    for (const [key, value] of Object.entries(result)) {
+      const reference = /^\$\{([A-Z][A-Z0-9_]{0,63})\}$/.exec(value)?.[1] ?? value;
+      if (!ENV_KEY_PATTERN.test(reference)) throw new Error("环境变量引用必须是变量名，不能填写密钥值");
+      result[key] = reference;
+    }
+  }
   return result;
 }
 
 function maskEnvRecord(env: Record<string, string>, schema?: readonly McpEnvField[]): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(env).map(([key, value]) => [key, isSensitiveEnvKey(key, schema) ? maskSecretValue(value) : value]),
+    Object.entries(env).map(([key, value]) => [key, schema?.some((field) => field.key === key && field.secret === false) ? value : maskSecretValue(value)]),
   );
 }
 
+function maskedArgs(args: readonly string[] | undefined): string[] | undefined {
+  return args?.map(maskSecretValue);
+}
+
+function maskUnknownConfig(value: unknown): unknown {
+  if (typeof value === "string") return /^\$\{[A-Z][A-Z0-9_]*\}$/.test(value) ? value : maskSecretValue(value);
+  if (Array.isArray(value)) return value.map(maskUnknownConfig);
+  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, maskUnknownConfig(item)]));
+  return value;
+}
+
 function buildAntigravityEntry(definition: McpServerDefinition, env: Record<string, string>, masked: boolean): Record<string, unknown> {
-  const envData = masked ? maskEnvRecord(env, definition.envSchema) : env;
+  const envData = definition.credentialMode === "env_ref"
+    ? Object.fromEntries(Object.entries(env).map(([key, ref]) => [key, `${definition.transport !== "stdio" && key.toLowerCase() === "authorization" ? "Bearer " : ""}\${${ref}}`]))
+    : masked ? maskEnvRecord(env, definition.transport === "stdio" ? definition.envSchema : undefined) : env;
   if (definition.transport === "stdio") {
     return {
       command: definition.command,
-      ...(definition.args?.length ? { args: definition.args } : {}),
+      ...(definition.args?.length ? { args: masked ? maskedArgs(definition.args) : definition.args } : {}),
       ...(Object.keys(envData).length ? { env: envData } : {}),
     };
   }
   return {
-    serverUrl: definition.url,
+    serverUrl: masked ? maskedEndpoint(definition.url) : definition.url,
     ...(Object.keys(envData).length ? { headers: envData } : {}),
   };
 }
 
 function maskAnyAntigravityJson(parsed: Record<string, unknown>, schemaById?: Map<string, readonly McpEnvField[]>): Record<string, unknown> {
-  const clone: Record<string, unknown> = { ...parsed };
+  const clone = maskUnknownConfig(parsed) as Record<string, unknown>;
   if (isRecord(parsed.mcpServers)) {
     const servers: Record<string, unknown> = {};
     for (const [id, entry] of Object.entries(parsed.mcpServers)) {
       if (!isRecord(entry)) {
-        servers[id] = entry;
+        servers[id] = maskUnknownConfig(entry);
         continue;
       }
       const schema = schemaById?.get(id);
-      const nextEntry: Record<string, unknown> = { ...entry };
+      const nextEntry = maskUnknownConfig(entry) as Record<string, unknown>;
+      for (const key of ["url", "serverUrl"]) if (typeof entry[key] === "string") nextEntry[key] = maskedEndpoint(entry[key]);
       if (isRecord(entry.env)) {
         const maskedEnv: Record<string, string> = {};
         for (const [k, v] of Object.entries(entry.env)) {
-          maskedEnv[k] = typeof v === "string" && isSensitiveEnvKey(k, schema) ? maskSecretValue(v) : String(v);
+          maskedEnv[k] = typeof v === "string" ? (schema?.some((field) => field.key === k && field.secret === false) ? v : maskSecretValue(v)) : "（已脱敏）";
         }
         nextEntry.env = maskedEnv;
       }
       if (isRecord(entry.headers)) {
         const maskedHeaders: Record<string, string> = {};
         for (const [k, v] of Object.entries(entry.headers)) {
-          maskedHeaders[k] = typeof v === "string" && isSensitiveEnvKey(k, schema) ? maskSecretValue(v) : String(v);
+          maskedHeaders[k] = typeof v === "string" ? maskSecretValue(v) : "（已脱敏）";
         }
         nextEntry.headers = maskedHeaders;
       }
+      if (Array.isArray(entry.args)) nextEntry.args = entry.args.map((value) => typeof value === "string" ? maskSecretValue(value) : "（已脱敏）");
       servers[id] = nextEntry;
     }
     clone.mcpServers = servers;
@@ -277,22 +332,33 @@ function codexMarkers(id: string): { start: string; end: string } {
 
 function renderCodexBlock(definition: McpServerDefinition, env: Record<string, string>, masked: boolean): string {
   const { start, end } = codexMarkers(definition.id);
-  const envData = masked ? maskEnvRecord(env, definition.envSchema) : env;
+  const envData = masked ? maskEnvRecord(env, definition.transport === "stdio" ? definition.envSchema : undefined) : env;
   const lines: string[] = [start, `[mcp_servers.${definition.id}]`];
   if (definition.transport === "stdio") {
     lines.push(`command = ${tomlString(definition.command ?? "")}`);
     if (definition.args?.length) {
-      lines.push(`args = [${definition.args.map(tomlString).join(", ")}]`);
+      lines.push(`args = [${(masked ? maskedArgs(definition.args)! : definition.args).map(tomlString).join(", ")}]`);
     }
-    if (Object.keys(envData).length) {
+    if (definition.credentialMode === "env_ref" && Object.keys(env).length) {
+      if (Object.entries(env).some(([key, ref]) => key !== ref)) throw new Error("Codex stdio 环境变量引用不支持重命名，请使用同名系统变量");
+      lines.push(`env_vars = [${Object.values(env).map(tomlString).join(", ")}]`);
+    } else if (Object.keys(envData).length) {
       lines.push(`[mcp_servers.${definition.id}.env]`);
       for (const [key, value] of Object.entries(envData)) {
         lines.push(`${key} = ${tomlString(value)}`);
       }
     }
   } else {
-    lines.push(`url = ${tomlString(definition.url ?? "")}`);
-    if (Object.keys(envData).length) {
+    lines.push(`url = ${tomlString((masked ? maskedEndpoint(definition.url) : definition.url) ?? "")}`);
+    if (definition.credentialMode === "env_ref" && Object.keys(env).length) {
+      const bearer = Object.entries(env).find(([key]) => key.toLowerCase() === "authorization");
+      if (bearer) lines.push(`bearer_token_env_var = ${tomlString(bearer[1])}`);
+      const other = Object.entries(env).filter(([key]) => key.toLowerCase() !== "authorization");
+      if (other.length) {
+        lines.push(`[mcp_servers.${definition.id}.env_http_headers]`);
+        for (const [key, ref] of other) lines.push(`${tomlString(key)} = ${tomlString(ref)}`);
+      }
+    } else if (Object.keys(envData).length) {
       lines.push(`[mcp_servers.${definition.id}.http_headers]`);
       for (const [key, value] of Object.entries(envData)) {
         lines.push(`${key} = ${tomlString(value)}`);
@@ -324,41 +390,38 @@ function extractDelimitedBlock(content: string, id: string): { block?: string; s
 
 function maskCodexTomlText(
   content: string,
-  extraSecretKeys?: ReadonlyMap<string, ReadonlySet<string>>,
+  _extraSecretKeys?: ReadonlyMap<string, ReadonlySet<string>>,
 ): string {
   const eol = content.includes("\r\n") ? "\r\n" : "\n";
-  let currentServerId: string | undefined;
-  let inSensitiveTable = false;
+  let inArray = false;
+  let referenceTable = false;
   return content
     .replace(/\r\n/g, "\n")
     .split("\n")
     .map((line) => {
-      const headerMatch = /^\s*\[mcp_servers\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))(?:\.(env|http_headers))?\]\s*$/.exec(line);
-      if (headerMatch) {
-        currentServerId = headerMatch[1] ?? headerMatch[2] ?? headerMatch[3];
-        inSensitiveTable = headerMatch[4] === "env" || headerMatch[4] === "http_headers";
-        return line;
-      }
+      if (inArray) { if (line.includes("]")) inArray = false; return "# （多行参数已脱敏）"; }
       if (/^\s*\[/.test(line)) {
-        currentServerId = undefined;
-        inSensitiveTable = false;
-        return line;
+        referenceTable = /\.env_http_headers\s*\]/.test(line);
+        return line.replace(/\s+#.*$/, "");
       }
-      const match = /^(\s*)(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_.-]+))(\s*=\s*)"((?:\\.|[^"\\])*)"(.*)$/.exec(line);
-      if (!match || match[6] === undefined) return line;
-      const keyName = match[2] ?? match[3] ?? match[4];
-      if (!keyName) return line;
-      const schemaSecrets = currentServerId && inSensitiveTable ? extraSecretKeys?.get(currentServerId) : undefined;
-      if (!SENSITIVE_KEY_PATTERN.test(keyName) && !schemaSecrets?.has(keyName)) return line;
-      let decoded = match[6];
-      try {
-        const parsed: unknown = JSON.parse(`"${match[6]}"`);
-        if (typeof parsed === "string") decoded = parsed;
-      } catch {
-        // 保留原转义片段脱敏。
+      if (!line.trim() || /^# zhishu:mcp:[a-z0-9-]+:(?:start|end)$/.test(line)) return line;
+      const assignment = /^(\s*(?:"[^"]+"|'[^']+'|[A-Za-z0-9_.-]+)\s*=\s*)(.*)$/.exec(line);
+      if (!assignment?.[1] || assignment[2] === undefined) return "# （非结构内容已脱敏）";
+      const raw = assignment[2].trim();
+      if (raw.startsWith("[") || raw.startsWith("{")) {
+        inArray = raw.startsWith("[") && !raw.includes("]");
+        if (/\benv_vars\s*=/.test(assignment[1]) && /^\[(?:\s*"[A-Z][A-Z0-9_]*"\s*,?)*\s*\](?:\s*#.*)?$/.test(raw)) return `${assignment[1]}${raw.replace(/\s+#.*$/, "")}`;
+        return `${assignment[1]}"（参数已脱敏）"`;
       }
-      const keyToken = match[2] !== undefined ? `"${match[2]}"` : match[3] !== undefined ? `'${match[3]}'` : keyName;
-      return `${match[1]}${keyToken}${match[5]}${JSON.stringify(maskSecretValue(decoded))}${match[7]}`;
+      const quoted = /^("(?:\\.|[^"\\])*"|'[^']*')/.exec(raw)?.[1];
+      let decoded = "";
+      if (quoted) {
+        try { decoded = quoted.startsWith("'") ? quoted.slice(1, -1) : String(JSON.parse(quoted)); } catch {
+          // 无法解析的标量不显示原文。
+        }
+      }
+      const isReference = referenceTable || /\bbearer_token_env_var\s*=/.test(assignment[1]);
+      return `${assignment[1]}${JSON.stringify(isReference && ENV_KEY_PATTERN.test(decoded) ? decoded : maskSecretValue(decoded) || "（已脱敏）")}`;
     })
     .join(eol);
 }
@@ -440,7 +503,7 @@ async function atomicWriteSecure(filePath: string, content: string): Promise<voi
 function assertMcpReceipt(value: unknown, toolId: McpToolId, id: string): asserts value is McpReceipt {
   if (!isRecord(value) || value.schemaVersion !== 1 || value.id !== id || value.toolId !== toolId ||
     typeof value.title !== "string" || typeof value.version !== "string" ||
-    typeof value.targetPath !== "string" || (value.transport !== "stdio" && value.transport !== "http") ||
+    typeof value.targetPath !== "string" || (value.transport !== "stdio" && value.transport !== "http" && value.transport !== "streamable-http") ||
     typeof value.installedAt !== "string" || typeof value.managedEntryDigest !== "string" ||
     !/^sha256:[a-f0-9]{64}$/.test(value.managedEntryDigest) ||
     !Array.isArray(value.envKeys) || !Array.isArray(value.secretKeys)) {
@@ -555,12 +618,13 @@ export class McpConfigEngine {
     const info = await lstat(file);
     if (!info.isFile() || info.isSymbolicLink()) throw new Error("MCP 安装记录不是普通文件");
     const text = await readFile(file, "utf8");
-    const parsed: unknown = JSON.parse(text);
+    let parsed: unknown;
+    try { parsed = JSON.parse(text); } catch { throw new Error("MCP 安装记录不是合法 JSON，拒绝写入"); }
     assertMcpReceipt(parsed, toolId, id);
     return { value: parsed, text };
   }
 
-  async list(): Promise<Array<McpReceipt & { issues: string[] }>> {
+  async list(toolFilter?: McpToolId): Promise<Array<McpReceipt & { issues: string[] }>> {
     await assertAssetDirectory(this.receiptsRoot);
     if (!(await exists(this.receiptsRoot))) return [];
     const results: Array<McpReceipt & { issues: string[] }> = [];
@@ -568,6 +632,7 @@ export class McpConfigEngine {
       const match = /^(antigravity|codex)--([a-z0-9-]+)\.json$/.exec(entry);
       if (!match || !match[1] || !match[2]) continue;
       const toolId = match[1] as McpToolId;
+      if (toolFilter && toolFilter !== toolId) continue;
       const id = match[2];
       const loaded = (await this.loadReceipt(toolId, id)).value;
       if (!loaded) continue;
@@ -637,7 +702,7 @@ export class McpConfigEngine {
     if (action === "install" && previous) throw new Error("该 MCP 已安装在所选工具中，请使用更新");
     if (action !== "install" && !previous) throw new Error("智枢没有该 MCP 在所选工具的安装记录");
 
-    const envValues = action === "uninstall" ? {} : checkedEnvValues(definition, rawEnvValues);
+    const envValues = action === "uninstall" ? {} : checkedMcpEnvValues(definition, rawEnvValues);
     const target = await readTargetFile(targetPath);
     const conflicts: string[] = previous && !allowConflictOverride ? await this.validate(previous) : [];
 
@@ -696,7 +761,7 @@ export class McpConfigEngine {
         }
       }
       if (jsonBroken) {
-        maskedBefore = target.text;
+        maskedBefore = "（现有配置文件 JSON 损坏，无法安全显示）";
         maskedAfter = "（现有配置文件 JSON 损坏，无法自动合并，请先修复文件或仅清除智枢记录）";
       } else {
         const existingServers: Record<string, unknown> = isRecord(parsed.mcpServers) ? { ...parsed.mcpServers } : {};

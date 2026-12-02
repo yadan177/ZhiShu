@@ -1,31 +1,55 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowClockwise,
   Check,
   CheckCircle,
   FolderPlus,
+  Lightning,
   MagnifyingGlass,
   PencilSimple,
+  PlugsConnected,
   Plus,
+  Question,
   ShieldCheck,
   Trash,
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
+import { BatchPluginUpdateModal } from "./BatchPluginUpdateModal";
 import { AssetGlyph, IconTile, glyphForAsset, type AssetGlyphKind } from "./BrandIcons";
-import { APP_COPY, RULEPACK_CATALOG } from "./copy";
+import { RULEPACK_CATALOG } from "./copy";
 import { Dropdown } from "./Dropdown";
+import {
+  defaultEnvValuesForMode,
+  effectiveMcpAuthMode,
+  findExternalMatchForTool,
+  formatMcpAuthMode,
+  formatMcpTransport,
+  isRemoteMcp,
+  pickDefaultMcpTool,
+  type McpAuthMode,
+  type McpCredentialMode,
+} from "./mcp-ui-data";
 import { getNavigationData } from "./navigation-data";
+import { compareSemver, normalizeDigest, summarizeUpdatableOfficialPlugins } from "./overview-data";
 import { useNavigationData } from "./useNavigationData";
 import {
   formatErrorMessage,
   type AssetIde,
   type AssetsApi,
+  type BatchPluginUpdateItem,
+  type BatchPluginUpdatePlan,
+  type BatchPluginUpdateResult,
   type InstalledAssetRecord,
   type InstalledMcpRecord,
+  type McpConnectionResult,
+  type McpDiscoveryResult,
   type McpPreview,
   type McpServerDefinition,
+  type McpServerDefinitionV2,
   type McpToolId,
   type PluginSource,
+  type StdioRuntimeResult,
   type UserAssetPlan,
 } from "./types";
 
@@ -34,6 +58,7 @@ export type { AssetsApi };
 type AssetTab = "plugins" | "skills" | "mcp";
 type StatusFilter = "all" | "installed" | "uninstalled";
 type SourceFilter = "all" | "preset" | "local";
+type ExternalDisposal = "skip" | "override";
 
 const TOOL_LABELS: Record<AssetIde, string> = {
   codex: "OpenAI Codex",
@@ -43,31 +68,6 @@ const TOOL_LABELS: Record<AssetIde, string> = {
 };
 
 const ACTION_VERBS = { install: "安装", update: "更新", uninstall: "卸载" } as const;
-
-function compareSemver(a: string, b: string): number {
-  const splitVer = (value: string): [string, string | undefined] => {
-    const idx = value.indexOf("-");
-    return idx === -1 ? [value, undefined] : [value.slice(0, idx), value.slice(idx + 1)];
-  };
-  const [aCore, aPre] = splitVer(a);
-  const [bCore, bPre] = splitVer(b);
-  const aParts = aCore.split(".").map((n) => Number.parseInt(n, 10) || 0);
-  const bParts = bCore.split(".").map((n) => Number.parseInt(n, 10) || 0);
-  for (let i = 0; i < 3; i++) {
-    const diff = (aParts[i] ?? 0) - (bParts[i] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  if (!aPre && bPre) return 1;
-  if (aPre && !bPre) return -1;
-  if (aPre && bPre) return aPre.localeCompare(bPre);
-  return 0;
-}
-
-function normalizeDigest(digest?: string): string | undefined {
-  if (!digest) return undefined;
-  const cleaned = digest.replace(/^sha256:/i, "");
-  return /^[a-f0-9]{64}$/i.test(cleaned) ? cleaned.toLowerCase() : undefined;
-}
 
 function glyphForPlugin(name: string, kind: "skill" | "capability-plugin"): AssetGlyphKind {
   return glyphForAsset(name, kind);
@@ -81,18 +81,28 @@ export function AssetsPage({
   api,
   onBusyChange,
   onOpenImports,
+  onOpenDocs,
+  onOpenTools,
   initialAssetKey,
+  initialTab = "plugins",
 }: {
   api?: AssetsApi;
   onOpenImports?: () => void;
+  onOpenDocs?: (slug: string) => void;
+  onOpenTools?: () => void;
   initialAssetKey?: string;
+  initialTab?: AssetTab;
   onBusyChange?: (busy: boolean) => void;
 }) {
   const openedInitialKey = useRef<string | undefined>(undefined);
-  const [tab, setTab] = useState<AssetTab>("plugins");
+  const [tab, setTab] = useState<AssetTab>(initialTab);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   const navigation = useNavigationData(api);
   const sources = navigation.sources ?? [];
@@ -104,10 +114,20 @@ export function AssetsPage({
   const mcpsLoading = Boolean(api && navigation.mcpCatalog === undefined && !navigation.errors.mcpCatalog);
   const snapshotLoading = Boolean(api && navigation.snapshot === undefined && !navigation.errors.snapshot);
   const listLoading = (tab === "mcp" ? mcpsLoading : sourcesLoading) || (statusFilter !== "all" && snapshotLoading);
-  const listUnavailable = (tab === "mcp"
-    ? navigation.mcpCatalog === undefined && Boolean(navigation.errors.mcpCatalog)
-    : navigation.sources === undefined && Boolean(navigation.errors.sources)) ||
+  const listUnavailable =
+    (tab === "mcp"
+      ? navigation.mcpCatalog === undefined && Boolean(navigation.errors.mcpCatalog)
+      : navigation.sources === undefined && Boolean(navigation.errors.sources)) ||
     (statusFilter !== "all" && navigation.snapshot === undefined && Boolean(navigation.errors.snapshot));
+
+  // 外部与宿主插件只读探测（M2-S03 / M2-S03a）
+  const [mcpDiscovery, setMcpDiscovery] = useState<McpDiscoveryResult>();
+  const [discoveryError, setDiscoveryError] = useState("");
+
+  // 批量一键更新状态（M2-S04 / G-S02）
+  const [batchPlan, setBatchPlan] = useState<BatchPluginUpdatePlan>();
+  const [batchResult, setBatchResult] = useState<BatchPluginUpdateResult>();
+  const [batchApplying, setBatchApplying] = useState(false);
 
   const [pendingImport, setPendingImport] = useState<PluginSource>();
   const [drawerAsset, setDrawerAsset] = useState<PluginSource>();
@@ -115,8 +135,17 @@ export function AssetsPage({
   const [drawerMcp, setDrawerMcp] = useState<McpServerDefinition>();
   const [drawerAssetTools, setDrawerAssetTools] = useState<AssetIde[]>(["antigravity"]);
   const [drawerMcpTool, setDrawerMcpTool] = useState<McpToolId>("antigravity");
+  const [drawerCredentialMode, setDrawerCredentialMode] = useState<McpCredentialMode>("inline_local");
+  const [drawerExternalDisposal, setDrawerExternalDisposal] = useState<ExternalDisposal>("skip");
   const [mcpEnvValues, setMcpEnvValues] = useState<Record<string, string>>({});
   const [revealedMcpKeys, setRevealedMcpKeys] = useState<Record<string, boolean>>({});
+  const [runtimeCheck, setRuntimeCheck] = useState<{ loading: boolean; result?: StdioRuntimeResult; error?: string }>();
+  const [connTest, setConnTest] = useState<{
+    loading: boolean;
+    result?: McpConnectionResult;
+    error?: string;
+    awaitingSpawnConfirm?: boolean;
+  }>();
 
   const [assetPlanQueue, setAssetPlanQueue] = useState<{
     key: string;
@@ -135,15 +164,18 @@ export function AssetsPage({
   const [customId, setCustomId] = useState("");
   const [customTitle, setCustomTitle] = useState("");
   const [customVersion, setCustomVersion] = useState("1.0.0");
-  const [customTransport, setCustomTransport] = useState<"stdio" | "http">("stdio");
+  const [customTransport, setCustomTransport] = useState<"stdio" | "streamable-http">("stdio");
+  const [customAuthMode, setCustomAuthMode] = useState<McpAuthMode>("env_secret");
+  const [customCredMode, setCustomCredMode] = useState<McpCredentialMode>("inline_local");
   const [customCommand, setCustomCommand] = useState("npx");
   const [customArgs, setCustomArgs] = useState("");
   const [customUrl, setCustomUrl] = useState("");
+  const [customFingerprints, setCustomFingerprints] = useState("");
   const [customEnvKeys, setCustomEnvKeys] = useState("");
   const [customEnvSecret, setCustomEnvSecret] = useState(true);
 
   const [actionBusy, setBusy] = useState(false);
-  const busy = actionBusy || sourcesLoading || mcpsLoading || snapshotLoading;
+  const busy = actionBusy || batchApplying || sourcesLoading || mcpsLoading || snapshotLoading;
   const [actionError, setError] = useState("");
   const error = actionError || Object.values(navigation.errors).filter(Boolean).join("；");
   const [overlayError, setOverlayError] = useState("");
@@ -159,6 +191,24 @@ export function AssetsPage({
       onBusyChange?.(false);
     };
   }, [onBusyChange]);
+
+  async function reloadDiscovery(currentApi: AssetsApi): Promise<void> {
+    if (!currentApi.discoverExternalMcps) return;
+    try {
+      const result = await currentApi.discoverExternalMcps();
+      if (mountedRef.current) {
+        setMcpDiscovery(result);
+        setDiscoveryError("");
+      }
+    } catch (problem) {
+      if (mountedRef.current) setDiscoveryError(formatErrorMessage(problem));
+    }
+  }
+
+  useEffect(() => {
+    if (!api || tab !== "mcp") return;
+    void reloadDiscovery(api);
+  }, [api, tab, mcpCatalog.length, installedMcps.length]);
 
   function setBusyState(next: boolean, lockNavigation = true): void {
     if (!mountedRef.current) return;
@@ -191,33 +241,34 @@ export function AssetsPage({
 
   async function refreshAll(currentApi: AssetsApi, force = false): Promise<void> {
     const data = getNavigationData(currentApi);
-    await Promise.all([data.refresh(true), force ? data.checkUpdates(true) : Promise.resolve()]);
+    await Promise.all([
+      data.refresh(true),
+      force ? data.checkUpdates(true) : Promise.resolve(),
+      tab === "mcp" ? reloadDiscovery(currentApi) : Promise.resolve(),
+    ]);
   }
 
-  const pluginsList = useMemo(
-    () => {
-      const plugins = sources.filter((item) => item.kind === "capability-plugin");
-      const latestOfficial = new Map<string, PluginSource>();
-      for (const item of plugins) {
-        if (!item.preset) continue;
-        const previous = latestOfficial.get(item.name);
-        if (!previous || compareSemver(item.version, previous.version) > 0) latestOfficial.set(item.name, item);
-      }
-      // 旧官方快照只为已审阅计划和版本选择保留，目录中每个岗位展示最新候选。
-      return plugins.filter((item) => !item.preset || latestOfficial.get(item.name) === item);
-    },
-    [sources],
-  );
-  const skillsList = useMemo(
-    () => sources.filter((item) => item.kind === "skill"),
-    [sources],
+  const pluginsList = useMemo(() => {
+    const plugins = sources.filter((item) => item.kind === "capability-plugin");
+    const latestOfficial = new Map<string, PluginSource>();
+    for (const item of plugins) {
+      if (!item.preset) continue;
+      const previous = latestOfficial.get(item.name);
+      if (!previous || compareSemver(item.version, previous.version) > 0) latestOfficial.set(item.name, item);
+    }
+    return plugins.filter((item) => !item.preset || latestOfficial.get(item.name) === item);
+  }, [sources]);
+
+  const skillsList = useMemo(() => sources.filter((item) => item.kind === "skill"), [sources]);
+
+  const updatableSummary = useMemo(
+    () => summarizeUpdatableOfficialPlugins(sources, installedAssets, tools),
+    [sources, installedAssets, tools],
   );
 
   function installedForSource(item: PluginSource): InstalledAssetRecord[] {
     const expectedPrefix = item.kind === "skill" ? `skill-${item.name}` : `plugin-${item.name}`;
-    return installedAssets.filter(
-      (record) => record.id === expectedPrefix || record.sourceKey === item.key,
-    );
+    return installedAssets.filter((record) => record.id === expectedPrefix || record.sourceKey === item.key);
   }
 
   function assessAssetRecord(
@@ -268,6 +319,12 @@ export function AssetsPage({
       return true;
     });
   }, [mcpCatalog, sourceFilter, keyword, statusFilter, installedMcps]);
+
+  const externalServers = mcpDiscovery?.servers ?? [];
+  const unmanagedExternalServers = useMemo(
+    () => externalServers.filter((entry) => !entry.managed),
+    [externalServers],
+  );
 
   function assetCompatibility(item: PluginSource, ide: AssetIde): { supported: boolean; reason?: string } {
     if (ide === "codex" || ide === "antigravity") return { supported: true };
@@ -323,27 +380,79 @@ export function AssetsPage({
   function openMcpDrawer(server: McpServerDefinition): void {
     setDrawerAsset(undefined);
     setOverlayError("");
+    setConnTest(undefined);
+    setRuntimeCheck(undefined);
+    setDrawerExternalDisposal("skip");
     setDrawerMcp(server);
-    const availableTool = (["antigravity", "codex"] as McpToolId[]).find((id) =>
-      tools.some((t) => t.id === id && t.available),
-    );
-    const existingTool = installedForMcp(server)[0]?.toolId;
-    setDrawerMcpTool(existingTool ?? availableTool ?? "antigravity");
-    setMcpEnvValues(Object.fromEntries(server.envSchema.map((field) => [field.key, ""])));
+    const credMode: McpCredentialMode = server.credentialMode ?? "inline_local";
+    setDrawerCredentialMode(credMode);
+    const pickedTool = pickDefaultMcpTool(server.id, installedMcps, externalServers, tools);
+    setDrawerMcpTool(pickedTool);
+    setMcpEnvValues(defaultEnvValuesForMode(server, credMode));
     setRevealedMcpKeys({});
+
+    if (api && server.transport === "stdio" && server.command) {
+      setRuntimeCheck({ loading: true });
+      void api
+        .checkStdioRuntime(server.command)
+        .then((res) => {
+          if (mountedRef.current) setRuntimeCheck({ loading: false, result: res });
+        })
+        .catch((problem) => {
+          if (mountedRef.current) setRuntimeCheck({ loading: false, error: formatErrorMessage(problem) });
+        });
+    }
+    if (api) void reloadDiscovery(api);
+  }
+
+  function switchDrawerCredentialMode(nextMode: McpCredentialMode): void {
+    if (!drawerMcp) return;
+    setDrawerCredentialMode(nextMode);
+    setMcpEnvValues(defaultEnvValuesForMode(drawerMcp, nextMode));
+    setConnTest(undefined);
+    setOverlayError("");
+  }
+
+  async function runMcpConnectionTest(allowSpawn = false): Promise<void> {
+    if (!api || !drawerMcp) return;
+    const defToTest: McpServerDefinitionV2 = {
+      ...drawerMcp,
+      transport: drawerMcp.transport === "http" ? "streamable-http" : drawerMcp.transport,
+      credentialMode: drawerCredentialMode,
+      authMode: effectiveMcpAuthMode(drawerMcp),
+    };
+    setConnTest({ loading: true });
+    setOverlayError("");
+    try {
+      const result = await api.testMcpConnection(defToTest, mcpEnvValues, { allowSpawn });
+      if (!mountedRef.current) return;
+      setConnTest({
+        loading: false,
+        result,
+        awaitingSpawnConfirm: result.status === "confirmation_required",
+      });
+    } catch (problem) {
+      if (mountedRef.current) {
+        setConnTest({ loading: false, error: formatErrorMessage(problem) });
+      }
+    }
   }
 
   function openCustomMcpModal(editDef?: McpServerDefinition): void {
     setOverlayError("");
     if (editDef) {
+      const transport = editDef.transport === "stdio" ? "stdio" : "streamable-http";
       setEditingCustomMcpId(editDef.id);
       setCustomId(editDef.id);
       setCustomTitle(editDef.title);
       setCustomVersion(editDef.version);
-      setCustomTransport(editDef.transport);
+      setCustomTransport(transport);
+      setCustomAuthMode(effectiveMcpAuthMode(editDef));
+      setCustomCredMode(editDef.credentialMode ?? "inline_local");
       setCustomCommand(editDef.command ?? "npx");
       setCustomArgs((editDef.args ?? []).join(" "));
       setCustomUrl(editDef.url ?? "");
+      setCustomFingerprints((editDef.fingerprints ?? []).join(", "));
       setCustomEnvKeys(editDef.envSchema.map((f) => f.key).join(", "));
       setCustomEnvSecret(editDef.envSchema.some((f) => f.secret !== false) || editDef.envSchema.length === 0);
     } else {
@@ -352,20 +461,32 @@ export function AssetsPage({
       setCustomTitle("");
       setCustomVersion("1.0.0");
       setCustomTransport("stdio");
+      setCustomAuthMode("env_secret");
+      setCustomCredMode("inline_local");
       setCustomCommand("npx");
       setCustomArgs("");
       setCustomUrl("");
+      setCustomFingerprints("");
       setCustomEnvKeys("");
       setCustomEnvSecret(true);
     }
     setShowAddMcp(true);
   }
 
+  function handleCustomTransportChange(next: "stdio" | "streamable-http"): void {
+    setOverlayError("");
+    setCustomTransport(next);
+    if (next === "stdio" && (customAuthMode === "oauth_host" || customAuthMode === "http_header")) {
+      setCustomAuthMode("env_secret");
+    } else if (next === "streamable-http" && customAuthMode === "env_secret") {
+      setCustomAuthMode("oauth_host");
+    }
+  }
+
   function toggleDrawerAssetTool(ide: AssetIde): void {
     setOverlayError("");
     setDrawerAssetTools((current) => {
       if (current.includes(ide)) return current.filter((item) => item !== ide);
-      // 独立 Skill 的 Codex 与通用目录共用 ~/.agents/skills，避免同批重复选中引发路径碰撞
       if (drawerAsset?.kind === "skill" && (ide === "codex" || ide === "generic")) {
         const sibling: AssetIde = ide === "codex" ? "generic" : "codex";
         return [...current.filter((item) => item !== sibling), ide];
@@ -384,6 +505,44 @@ export function AssetsPage({
     setMcpPreview(undefined);
     setOverlayError("");
     void api?.clearMcpPreview?.().catch(() => {});
+  }
+
+  // M2-S04：规划与执行官方岗位插件批量一键更新
+  async function openBatchPluginUpdate(): Promise<void> {
+    if (!api) return;
+    await run(async () => {
+      const plan = await api.planBatchPluginUpdate();
+      if (!mountedRef.current) return;
+      setOverlayError("");
+      setBatchResult(undefined);
+      setBatchPlan(plan);
+    });
+  }
+
+  async function executeBatchPluginUpdate(items: BatchPluginUpdateItem[]): Promise<void> {
+    if (!api || items.length === 0 || batchApplying) return;
+    setBatchApplying(true);
+    onBusyChange?.(true);
+    setOverlayError("");
+    try {
+      const result = await api.applyBatchPluginUpdate(items);
+      await refreshAll(api);
+      if (!mountedRef.current) return;
+      if (result.failed.length === 0 && result.skippedDrifted.length === 0) {
+        setBatchPlan(undefined);
+        setBatchResult(undefined);
+        setNotice(`已完成一键更新：${result.succeeded.length} 处终端目标`);
+      } else {
+        setBatchResult(result);
+      }
+    } catch (problem) {
+      if (mountedRef.current) setOverlayError(formatErrorMessage(problem));
+    } finally {
+      if (mountedRef.current) {
+        setBatchApplying(false);
+        onBusyChange?.(false);
+      }
+    }
   }
 
   async function startAssetPreviewBatch(force = false): Promise<void> {
@@ -461,7 +620,7 @@ export function AssetsPage({
       setAssetPlanQueue(undefined);
       setDrawerAsset(undefined);
       const doneText = completedTools.length > 0 ? `已写入 ${completedTools.map((id) => TOOL_LABELS[id]).join("、")}；` : "";
-      setError(`${doneText}${TOOL_LABELS[nextTool]} 预览失败（${formatErrorMessage(nextErr)}）`);
+      setError(`${doneText}${TOOL_LABELS[nextTool]} 变更检查失败（${formatErrorMessage(nextErr)}）`);
     }
   }
 
@@ -480,9 +639,7 @@ export function AssetsPage({
         }
         setAssetPlanQueue(undefined);
         setDrawerAsset(undefined);
-        setNotice(
-          `${ACTION_VERBS[currentPlan.action]}完成：${nextCompleted.map((id) => TOOL_LABELS[id]).join("、")}`,
-        );
+        setNotice(`${ACTION_VERBS[currentPlan.action]}完成：${nextCompleted.map((id) => TOOL_LABELS[id]).join("、")}`);
       },
       { overlay: true },
     );
@@ -524,7 +681,14 @@ export function AssetsPage({
     if (!api || !drawerMcp) return;
     await run(
       async () => {
-        const preview = await api.previewMcp(action, drawerMcp.id, drawerMcpTool, mcpEnvValues, force);
+        const preview = await api.previewMcp(
+          action,
+          drawerMcp.id,
+          drawerMcpTool,
+          mcpEnvValues,
+          force,
+          action === "uninstall" ? undefined : drawerCredentialMode,
+        );
         if (!mountedRef.current) return;
         setMcpPreview({ ...preview, force });
       },
@@ -550,17 +714,27 @@ export function AssetsPage({
 
   async function submitCustomMcp(): Promise<void> {
     if (!api) return;
-    const envKeys = customEnvKeys
-      .split(/[,，\s]+/)
+    const needsParams = customAuthMode !== "none" && customAuthMode !== "oauth_host";
+    const envKeys = needsParams
+      ? customEnvKeys
+          .split(/[,，\s]+/)
+          .map((item) => item.trim())
+          .filter(Boolean)
+          .map((item) => (customTransport === "stdio" ? item.toUpperCase() : item))
+      : [];
+    const fingerprints = customFingerprints
+      .split(/[,，\n]+/)
       .map((item) => item.trim())
-      .filter(Boolean)
-      .map((item) => (customTransport === "stdio" ? item.toUpperCase() : item));
-    const definition: McpServerDefinition = {
+      .filter(Boolean);
+    const definition: McpServerDefinitionV2 = {
       schemaVersion: 1,
       id: customId.trim(),
       title: customTitle.trim(),
       version: customVersion.trim() || "1.0.0",
       transport: customTransport,
+      authMode: customAuthMode,
+      ...(needsParams ? { credentialMode: customCredMode } : {}),
+      ...(fingerprints.length > 0 ? { fingerprints } : {}),
       ...(customTransport === "stdio"
         ? {
             command: customCommand.trim(),
@@ -572,7 +746,7 @@ export function AssetsPage({
         label: key,
         required: true,
         secret: customEnvSecret,
-        placeholder: customEnvSecret ? "仅存本机配置文件" : "",
+        placeholder: customCredMode === "env_ref" ? key : customEnvSecret ? "仅存本机配置文件" : "",
       })),
     };
     const isEditing = Boolean(editingCustomMcpId);
@@ -587,6 +761,7 @@ export function AssetsPage({
         setCustomTitle("");
         setCustomArgs("");
         setCustomUrl("");
+        setCustomFingerprints("");
         setCustomEnvKeys("");
         setNotice(isEditing ? `已更新自定义 MCP：${definition.title}` : `已添加 MCP：${definition.title}`);
       },
@@ -607,16 +782,53 @@ export function AssetsPage({
   const drawerMcpInstalled = drawerMcp
     ? installedForMcp(drawerMcp).find((record) => record.toolId === drawerMcpTool)
     : undefined;
+  const drawerMcpAuth = drawerMcp ? effectiveMcpAuthMode(drawerMcp) : "none";
+  const drawerExternalMatch = drawerMcp
+    ? findExternalMatchForTool(drawerMcp.id, drawerMcpTool, externalServers)
+    : undefined;
+  const drawerBlockedByHostPlugin = Boolean(drawerExternalMatch?.isHostPlugin);
+  const drawerBlockedBySkip = Boolean(
+    drawerExternalMatch && !drawerExternalMatch.isHostPlugin && !drawerMcpInstalled && drawerExternalDisposal === "skip",
+  );
+  const drawerNeedsOverride = Boolean(
+    drawerMcpInstalled?.issues.length ||
+      (drawerExternalMatch && !drawerExternalMatch.isHostPlugin && drawerExternalDisposal === "override"),
+  );
 
   return (
     <div className="workspace-scroll">
       <header className="page-header">
         <div className="page-header-left">
-          <h1>{APP_COPY.nav.assets}</h1>
+          <h1>能力中心</h1>
         </div>
         <div className="page-header-actions">
-          <button type="button" className="secondary-button" disabled={busy || !api} onClick={() => { if (api) void run(() => refreshAll(api, true), { lockNavigation: false }); }}>检查更新</button>
-          {onOpenImports && <button type="button" className="secondary-button" disabled={busy} onClick={onOpenImports}>导入记录</button>}
+          {updatableSummary.pluginCount > 0 && (
+            <button
+              type="button"
+              className="primary-button"
+              disabled={busy || !api}
+              onClick={() => void openBatchPluginUpdate()}
+            >
+              <Lightning size={15} aria-hidden="true" />
+              一键更新 ({updatableSummary.pluginCount})
+            </button>
+          )}
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy || !api}
+            onClick={() => {
+              if (api) void run(() => refreshAll(api, true), { lockNavigation: false });
+            }}
+          >
+            <ArrowClockwise size={15} aria-hidden="true" />
+            检查更新
+          </button>
+          {onOpenImports && (
+            <button type="button" className="secondary-button" disabled={busy} onClick={onOpenImports}>
+              导入记录
+            </button>
+          )}
           <div className="search-input-wrap">
             <MagnifyingGlass size={15} className="search-input-icon" aria-hidden="true" />
             <input
@@ -625,7 +837,7 @@ export function AssetsPage({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="搜索名称或标识"
-              aria-label="搜索资产"
+              aria-label="搜索能力"
             />
           </div>
           <Dropdown<SourceFilter>
@@ -651,7 +863,7 @@ export function AssetsPage({
           ) : (
             <button
               type="button"
-              className="primary-button"
+              className={updatableSummary.pluginCount > 0 ? "secondary-button" : "primary-button"}
               disabled={busy || !api}
               onClick={() => {
                 if (api) {
@@ -672,13 +884,13 @@ export function AssetsPage({
         </div>
       </header>
 
-      <nav className="tab-bar" aria-label="资产类型">
+      <nav className="tab-bar" aria-label="能力类型">
         <button
           type="button"
           className={`tab-item${tab === "plugins" ? " active" : ""}`}
           onClick={() => setTab("plugins")}
         >
-          <span>插件</span>
+          <span>岗位插件</span>
           <span className="badge badge--muted">{sourcesLoading ? "…" : pluginsList.length}</span>
         </button>
         <button
@@ -686,7 +898,7 @@ export function AssetsPage({
           className={`tab-item${tab === "skills" ? " active" : ""}`}
           onClick={() => setTab("skills")}
         >
-          <span>技能</span>
+          <span>独立技能</span>
           <span className="badge badge--muted">{sourcesLoading ? "…" : skillsList.length}</span>
         </button>
         <button
@@ -694,7 +906,7 @@ export function AssetsPage({
           className={`tab-item${tab === "mcp" ? " active" : ""}`}
           onClick={() => setTab("mcp")}
         >
-          <span>MCP</span>
+          <span>MCP 连接器</span>
           <span className="badge badge--mcp">{mcpsLoading ? "…" : mcpCatalog.length}</span>
         </button>
       </nav>
@@ -724,13 +936,17 @@ export function AssetsPage({
       </div>
 
       {listLoading ? (
-        <div className="empty-state" role="status">正在加载…</div>
+        <div className="empty-state" role="status">
+          正在加载…
+        </div>
       ) : listUnavailable ? (
-        <div className="empty-state" role="status">加载失败，请重新检查</div>
+        <div className="empty-state" role="status">
+          加载失败，请重新检查
+        </div>
       ) : tab !== "mcp" ? (
         visibleAssets.length === 0 ? (
           <div className="empty-state">
-            <span>{tab === "plugins" ? "暂无已导入插件" : "暂无已导入独立技能"}</span>
+            <span>{tab === "plugins" ? "暂无已导入岗位插件" : "暂无已导入独立技能"}</span>
             <button
               type="button"
               className="secondary-button"
@@ -752,7 +968,7 @@ export function AssetsPage({
             </button>
           </div>
         ) : (
-          <section className="asset-card-grid">
+          <section className={tab === "plugins" ? "plugin-card-grid" : "asset-card-grid"}>
             {visibleAssets.map((item) => {
               const records = installedForSource(item);
               const hasConflict = records.some((rec) => rec.issues.length > 0);
@@ -773,7 +989,7 @@ export function AssetsPage({
                           {item.preset ? "官方预设" : "本机导入"}
                         </span>
                         {item.kind === "capability-plugin" && (
-                          <span className="badge badge--muted">{item.skills.length} 个技能</span>
+                          <span className="badge badge--muted">{item.skills.length} 技能</span>
                         )}
                         {item.runtimeDependencies.length > 0 && (
                           <span className="badge badge--warning">需授权</span>
@@ -821,7 +1037,7 @@ export function AssetsPage({
                       {item.delivery === "traework-skill" && (
                         <button
                           type="button"
-                          className="secondary-button"
+                          className="secondary-button btn-compact"
                           disabled={busy || !api}
                           onClick={() => {
                             if (api) {
@@ -837,11 +1053,11 @@ export function AssetsPage({
                       )}
                       <button
                         type="button"
-                        className="primary-button"
+                        className="primary-button btn-compact"
                         disabled={busy || !api}
                         onClick={() => openAssetDrawer(item)}
                       >
-                        {hasConflict ? "修复 / 管理" : hasUpdate ? "更新 / 同步" : records.length > 0 ? "管理 / 同步" : "安装"}
+                        {hasConflict ? "修复" : hasUpdate ? "更新" : records.length > 0 ? "管理" : "装配"}
                       </button>
                     </div>
                   </div>
@@ -850,108 +1066,187 @@ export function AssetsPage({
             })}
           </section>
         )
-      ) : visibleMcps.length === 0 ? (
-        <div className="empty-state">
-          <span>暂无匹配的 MCP 连接器</span>
-          <button type="button" className="secondary-button" disabled={busy || !api} onClick={() => openCustomMcpModal()}>
-            <Plus size={15} aria-hidden="true" />
-            添加 MCP
-          </button>
-        </div>
       ) : (
-        <section className="asset-card-grid">
-          {visibleMcps.map((server) => {
-            const records = installedForMcp(server);
-            return (
-              <article className="asset-card" key={server.id}>
-                <div className="asset-card-head">
-                  <IconTile size="lg">
-                    <AssetGlyph kind={glyphForMcp(server.id)} size={28} />
-                  </IconTile>
-                  <div className="asset-card-info">
-                    <div className="asset-card-title" title={server.title}>
-                      {server.title}
-                    </div>
-                    <div className="asset-card-meta">
-                      <span className="badge badge--muted">v{server.version}</span>
-                      <span className={`badge ${server.preset ? "badge--brand" : "badge--enterprise"}`}>
-                        {server.preset ? "官方预设" : "自定义"}
-                      </span>
-                      <span className="badge badge--mcp">{server.transport.toUpperCase()}</span>
-                    </div>
-                    <span className="mono-inline">{server.id}</span>
-                  </div>
-                </div>
-
-                <div className="asset-card-foot">
-                  <div className="asset-card-meta">
-                    {snapshotLoading ? (
-                      <span className="badge badge--muted">检测中…</span>
-                    ) : navigation.errors.snapshot && navigation.snapshot === undefined ? (
-                      <span className="badge badge--warning">状态未知</span>
-                    ) : records.length > 0 ? (
-                      records.map((rec) => {
-                        const needsUpdate = !rec.issues.length && compareSemver(server.version, rec.version) > 0;
-                        return (
-                          <span
-                            className={`badge ${rec.issues.length ? "badge--danger" : needsUpdate ? "badge--brand" : "badge--success"}`}
-                            key={`${rec.toolId}:${rec.id}`}
-                          >
-                            {rec.issues.length ? "冲突" : needsUpdate ? "可更新" : "已配置"} · {TOOL_LABELS[rec.toolId]}
+        <>
+          {visibleMcps.length === 0 ? (
+            <div className="empty-state">
+              <span>暂无匹配的 MCP 连接器</span>
+              <button type="button" className="secondary-button" disabled={busy || !api} onClick={() => openCustomMcpModal()}>
+                <Plus size={15} aria-hidden="true" />
+                添加 MCP
+              </button>
+            </div>
+          ) : (
+            <section className="asset-card-grid">
+              {visibleMcps.map((server) => {
+                const records = installedForMcp(server);
+                const authMode = effectiveMcpAuthMode(server);
+                const externalHits = (["antigravity", "codex"] as McpToolId[])
+                  .map((toolId) => ({ toolId, hit: findExternalMatchForTool(server.id, toolId, externalServers) }))
+                  .filter((item): item is { toolId: McpToolId; hit: NonNullable<typeof item.hit> } => Boolean(item.hit));
+                return (
+                  <article className="asset-card" key={server.id}>
+                    <div className="asset-card-head">
+                      <IconTile size="lg">
+                        <AssetGlyph kind={glyphForMcp(server.id)} size={28} />
+                      </IconTile>
+                      <div className="asset-card-info">
+                        <div className="asset-card-title" title={server.title}>
+                          {server.title}
+                        </div>
+                        <div className="asset-card-meta">
+                          <span className="badge badge--muted">v{server.version}</span>
+                          <span className="badge badge--mcp">{formatMcpTransport(server.transport)}</span>
+                          <span className={`badge ${authMode === "oauth_host" ? "badge--brand" : "badge--muted"}`}>
+                            {formatMcpAuthMode(authMode)}
                           </span>
-                        );
-                      })
-                    ) : (
-                      <span className="badge badge--muted">未配置</span>
-                    )}
-                  </div>
-                  <div className="asset-actions">
-                    {!server.preset && (
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label={`编辑 ${server.title}`}
-                        title="编辑定义"
-                        disabled={busy || !api}
-                        onClick={() => openCustomMcpModal(server)}
-                      >
-                        <PencilSimple size={15} />
-                      </button>
-                    )}
-                    {!server.preset && records.length === 0 && (
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label={`删除 ${server.title}`}
-                        title="删除自定义 MCP"
-                        disabled={busy || !api}
-                        onClick={() => {
-                          if (api) {
-                            void run(async () => {
-                              await api.removeCustomMcp(server.id);
-                              await refreshAll(api);
-                              if (mountedRef.current) setNotice(`已删除自定义 MCP：${server.title}`);
-                            });
-                          }
-                        }}
-                      >
-                        <Trash size={15} />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="primary-button"
-                      disabled={busy || !api}
-                      onClick={() => openMcpDrawer(server)}
-                    >
-                      {records.length > 0 ? "配置 / 同步" : "安装配置"}
-                    </button>
-                  </div>
+                          {server.credentialMode === "env_ref" && (
+                            <span className="badge badge--success">环境变量引用</span>
+                          )}
+                        </div>
+                        <span className="mono-inline">{server.id}</span>
+                      </div>
+                    </div>
+
+                    <div className="asset-card-foot">
+                      <div className="asset-card-meta">
+                        {snapshotLoading ? (
+                          <span className="badge badge--muted">检测中…</span>
+                        ) : navigation.errors.snapshot && navigation.snapshot === undefined ? (
+                          <span className="badge badge--warning">状态未知</span>
+                        ) : records.length > 0 || externalHits.length > 0 ? (
+                          <>
+                            {records.map((rec) => {
+                              const needsUpdate = !rec.issues.length && compareSemver(server.version, rec.version) > 0;
+                              return (
+                                <span
+                                  className={`badge ${rec.issues.length ? "badge--danger" : needsUpdate ? "badge--brand" : "badge--success"}`}
+                                  key={`${rec.toolId}:${rec.id}`}
+                                >
+                                  {rec.issues.length ? "冲突" : needsUpdate ? "可更新" : authMode === "oauth_host" ? "待 IDE 登录" : "受管"} · {TOOL_LABELS[rec.toolId]}
+                                </span>
+                              );
+                            })}
+                            {externalHits.map(({ toolId, hit }) => (
+                              <span
+                                className={`badge ${hit.isHostPlugin ? "badge--enterprise" : "badge--warning"}`}
+                                key={`ext:${toolId}:${hit.record.id}`}
+                              >
+                                {hit.isHostPlugin ? "宿主插件自带" : `外部已有(${hit.record.id})`} · {TOOL_LABELS[toolId]}
+                              </span>
+                            ))}
+                          </>
+                        ) : (
+                          <span className="badge badge--muted">未配置</span>
+                        )}
+                      </div>
+                      <div className="asset-actions">
+                        {!server.preset && (
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={`编辑 ${server.title}`}
+                            title="编辑定义"
+                            disabled={busy || !api}
+                            onClick={() => openCustomMcpModal(server)}
+                          >
+                            <PencilSimple size={15} />
+                          </button>
+                        )}
+                        {!server.preset && records.length === 0 && (
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={`删除 ${server.title}`}
+                            title="删除自定义 MCP"
+                            disabled={busy || !api}
+                            onClick={() => {
+                              if (api) {
+                                void run(async () => {
+                                  await api.removeCustomMcp(server.id);
+                                  await refreshAll(api);
+                                  if (mountedRef.current) setNotice(`已删除自定义 MCP：${server.title}`);
+                                });
+                              }
+                            }}
+                          >
+                            <Trash size={15} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="primary-button btn-compact"
+                          disabled={busy || !api}
+                          onClick={() => openMcpDrawer(server)}
+                        >
+                          {records.length > 0 ? "管理" : "配置"}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </section>
+          )}
+
+          {/* 只读探测到的未纳管外部与宿主插件 MCP */}
+          {unmanagedExternalServers.length > 0 && (
+            <section className="surface-card external-mcp-section" aria-label="已探测外部与宿主插件 MCP">
+              <div className="card-header">
+                <div className="tools-list-header-left">
+                  <h2>已探测到本机外部 / 宿主插件 MCP</h2>
+                  <span className="badge badge--muted">只读探测 · {unmanagedExternalServers.length}</span>
                 </div>
-              </article>
-            );
-          })}
-        </section>
+                {onOpenDocs && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => onOpenDocs("03-MCP接入与安全边界")}
+                  >
+                    <Question size={14} aria-hidden="true" />
+                    去重与安全边界
+                  </button>
+                )}
+              </div>
+              <div className="external-mcp-list">
+                {unmanagedExternalServers.map((entry) => (
+                  <div className="external-mcp-row" key={`${entry.toolId}:${entry.source}:${entry.id}`}>
+                    <div className="external-mcp-main">
+                      <strong>{entry.id}</strong>
+                      <span className="badge badge--muted">{TOOL_LABELS[entry.toolId]}</span>
+                      <span className="badge badge--mcp">{formatMcpTransport(entry.transport)}</span>
+                      <span className={`badge ${entry.source === "host-plugin" ? "badge--enterprise" : "badge--warning"}`}>
+                        {entry.source === "host-plugin"
+                          ? `宿主插件自带${entry.pluginId ? ` (${entry.pluginId})` : ""} · 只读`
+                          : "IDE 已有 · 外部配置"}
+                      </span>
+                      {entry.matchedDefinitionId && (
+                        <span className="badge badge--brand">
+                          匹配 {entry.matchedDefinitionId}（{entry.matchType === "fingerprint" ? "同服务指纹" : "同名"}）
+                        </span>
+                      )}
+                    </div>
+                    <span className="mono-inline" title={entry.sourcePath}>
+                      {entry.envKeys.length + entry.headerKeys.length > 0
+                        ? `参数键：${[...entry.envKeys, ...entry.headerKeys].join(", ")}`
+                        : entry.sourcePath}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {(discoveryError || (mcpDiscovery?.issues.length ?? 0) > 0) && (
+            <div className="feedback-error" role="alert">
+              <WarningCircle size={17} style={{ flex: "none" }} />
+              <span>
+                {discoveryError ||
+                  mcpDiscovery!.issues.map((item) => `${TOOL_LABELS[item.toolId]}: ${item.message}`).join("；")}
+              </span>
+            </div>
+          )}
+        </>
       )}
 
       {error && (
@@ -967,10 +1262,29 @@ export function AssetsPage({
         </div>
       )}
 
-      {/* 右侧滑出安装抽屉：插件 / 技能 */}
+      {/* M2-S04 / G-S02 · 插件批量一键更新审查与结果反馈 */}
+      {batchPlan && (
+        <BatchPluginUpdateModal
+          plan={batchPlan}
+          scopeLabel="全终端官方岗位插件"
+          applying={batchApplying}
+          result={batchResult}
+          error={overlayError}
+          onApply={(items) => void executeBatchPluginUpdate(items)}
+          onRetryFailed={(items) => void executeBatchPluginUpdate(items)}
+          onClose={() => {
+            setBatchPlan(undefined);
+            setBatchResult(undefined);
+            setOverlayError("");
+          }}
+          onOpenTools={onOpenTools}
+        />
+      )}
+
+      {/* M2-S02 · 右侧滑出装配抽屉：岗位插件 / 独立技能 */}
       {drawerAsset && (
         <div className="drawer-backdrop">
-          <aside className="drawer" role="dialog" aria-modal="true" aria-label={`安装 ${drawerAsset.title}`}>
+          <aside className="drawer" role="dialog" aria-modal="true" aria-label={`装配 ${drawerAsset.title}`}>
             <header className="drawer-header">
               <div className="asset-card-head">
                 <IconTile size="md">
@@ -1066,7 +1380,7 @@ export function AssetsPage({
               )}
 
               <div className="drawer-section">
-                <h3>目标 AI 工具（可多选同步）</h3>
+                <h3>目标 AI 终端（可多选同步）</h3>
                 {(["antigravity", "codex", "traework", "generic"] as AssetIde[]).map((ide) => {
                   const compat = assetCompatibility(drawerAsset, ide);
                   const existingAll = installedForSource(drawerAsset);
@@ -1102,7 +1416,7 @@ export function AssetsPage({
                             共用目录 · 已装于 {TOOL_LABELS[sharedSibling.target.ideId]}
                           </span>
                         ) : state === "conflict" ? (
-                          <span className="badge badge--danger">冲突·覆盖修复</span>
+                          <span className="badge badge--danger">冲突·需修复</span>
                         ) : state === "updatable" && installed ? (
                           <span className="badge badge--brand">
                             {installed.version === drawerAsset.version ? "有内容更新" : `可更新 (v${installed.version})`}
@@ -1139,21 +1453,14 @@ export function AssetsPage({
                 disabled={busy || drawerAssetTools.length === 0}
                 onClick={() => void startAssetPreviewBatch()}
               >
-                {(() => {
-                  const existingForSelected = drawerAssetTools
-                    .map((ide) => installedForSource(drawerAsset).find((rec) => rec.target.ideId === ide))
-                    .filter((rec): rec is InstalledAssetRecord => Boolean(rec));
-                  const hasConflict = existingForSelected.some((rec) => rec.issues.length > 0);
-                  const base = hasConflict ? "覆盖修复预览" : existingForSelected.length > 0 ? "查看变更" : "安装";
-                  return drawerAssetTools.length > 1 ? `${base} (${drawerAssetTools.length} 个工具)` : base;
-                })()}
+                {drawerAssetTools.length > 1 ? `查看变更 (${drawerAssetTools.length} 个终端)` : "查看变更"}
               </button>
             </footer>
           </aside>
         </div>
       )}
 
-      {/* 右侧滑出安装抽屉：MCP（03-B） */}
+      {/* M2-S03 / M2-S03a · 右侧滑出 MCP 连接器配置抽屉 */}
       {drawerMcp && (
         <div className="drawer-backdrop">
           <aside className="drawer" role="dialog" aria-modal="true" aria-label={`配置 ${drawerMcp.title}`}>
@@ -1164,23 +1471,41 @@ export function AssetsPage({
                 </IconTile>
                 <div className="asset-card-info">
                   <strong>{drawerMcp.title}</strong>
-                  <span className="mono-inline">
-                    {drawerMcp.id} · {drawerMcp.transport.toUpperCase()}
-                  </span>
+                  <div className="asset-card-meta">
+                    <span className="badge badge--mcp">{formatMcpTransport(drawerMcp.transport)}</span>
+                    <span className="badge badge--brand">{formatMcpAuthMode(drawerMcpAuth)}</span>
+                    <span className="mono-inline">{drawerMcp.id}</span>
+                  </div>
                 </div>
               </div>
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => {
-                  setDrawerMcp(undefined);
-                  setOverlayError("");
-                }}
-                disabled={busy}
-                aria-label="关闭"
-              >
-                <X size={18} />
-              </button>
+              <div className="asset-actions">
+                {onOpenDocs && (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    title="查看 MCP 接入与安全边界说明"
+                    aria-label="查看 MCP 接入与安全边界说明"
+                    onClick={() => {
+                      setDrawerMcp(undefined);
+                      onOpenDocs("03-MCP接入与安全边界");
+                    }}
+                  >
+                    <Question size={16} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => {
+                    setDrawerMcp(undefined);
+                    setOverlayError("");
+                  }}
+                  disabled={busy}
+                  aria-label="关闭"
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </header>
 
             <div className="drawer-body">
@@ -1191,10 +1516,41 @@ export function AssetsPage({
                 </div>
               )}
 
+              {/* 连接端点 / stdio 运行时预检 */}
               <div className="drawer-section">
-                <h3>目标 AI 工具（单选）</h3>
+                <h3>{isRemoteMcp(drawerMcp) ? "远程端点（Streamable HTTP）" : "本机命令与运行时预检"}</h3>
+                {isRemoteMcp(drawerMcp) ? (
+                  <div className="mcp-endpoint-box">
+                    <code>{drawerMcp.url}</code>
+                  </div>
+                ) : (
+                  <div className="mcp-runtime-box">
+                    <code>
+                      {drawerMcp.command} {(drawerMcp.args ?? []).join(" ")}
+                    </code>
+                    {runtimeCheck?.loading ? (
+                      <span className="badge badge--muted">预检运行时…</span>
+                    ) : runtimeCheck?.result?.available ? (
+                      <span className="badge badge--success" title={runtimeCheck.result.resolvedPath}>
+                        运行时就绪 · {drawerMcp.command}
+                      </span>
+                    ) : runtimeCheck?.result ? (
+                      <span className="badge badge--warning">
+                        未检测到 {drawerMcp.command} 运行时（{runtimeCheck.result.message}）
+                      </span>
+                    ) : runtimeCheck?.error ? (
+                      <span className="badge badge--danger">{runtimeCheck.error}</span>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+
+              {/* 目标终端（主动探测去重 & 宿主插件自带只读拦截） */}
+              <div className="drawer-section">
+                <h3>目标 AI 终端（单选）</h3>
                 {(["antigravity", "codex"] as McpToolId[]).map((toolId) => {
                   const rec = installedForMcp(drawerMcp).find((item) => item.toolId === toolId);
+                  const extHit = findExternalMatchForTool(drawerMcp.id, toolId, externalServers);
                   const selected = drawerMcpTool === toolId;
                   return (
                     <button
@@ -1202,10 +1558,11 @@ export function AssetsPage({
                       role="radio"
                       aria-checked={selected}
                       key={toolId}
-                      className={`drawer-tool-row${selected ? " selected" : ""}`}
-                      disabled={busy}
+                      className={`drawer-tool-row${selected ? " selected" : ""}${extHit?.isHostPlugin ? " disabled" : ""}`}
+                      disabled={busy || Boolean(extHit?.isHostPlugin)}
                       onClick={() => {
                         setDrawerMcpTool(toolId);
+                        setDrawerExternalDisposal("skip");
                         setOverlayError("");
                       }}
                     >
@@ -1213,13 +1570,21 @@ export function AssetsPage({
                         <span className="radio-dot" aria-hidden="true" />
                         <strong>{TOOL_LABELS[toolId]}</strong>
                       </div>
-                      <span
-                        className={`badge ${
-                          rec?.issues.length ? "badge--danger" : rec ? "badge--success" : "badge--muted"
-                        }`}
-                      >
-                        {rec?.issues.length ? "冲突·需处理" : rec ? "已配置" : "未配置"}
-                      </span>
+                      {extHit?.isHostPlugin ? (
+                        <span className="badge badge--enterprise">宿主插件自带 · 默认跳过</span>
+                      ) : extHit && !rec ? (
+                        <span className="badge badge--warning">
+                          已存在同款：{extHit.record.id} · 默认跳过
+                        </span>
+                      ) : (
+                        <span
+                          className={`badge ${
+                            rec?.issues.length ? "badge--danger" : rec ? "badge--success" : "badge--muted"
+                          }`}
+                        >
+                          {rec?.issues.length ? "冲突·需处理" : rec ? "智枢受管" : "未配置"}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -1230,39 +1595,107 @@ export function AssetsPage({
                   </div>
                   <span className="badge badge--muted">暂不支持 MCP 写入</span>
                 </div>
+
+                {/* 外部已有同款配置的处置方式（AC-11.8） */}
+                {drawerExternalMatch && !drawerExternalMatch.isHostPlugin && !drawerMcpInstalled && (
+                  <div className="mcp-external-notice" role="status">
+                    <div>
+                      <strong>
+                        检测到 {TOOL_LABELS[drawerMcpTool]} 已存在同款配置（{drawerExternalMatch.record.id}）
+                      </strong>
+                      <span className="mono-inline">{drawerExternalMatch.record.sourcePath}</span>
+                    </div>
+                    <div className="segmented" role="group" aria-label="外部配置处置方式">
+                      <button
+                        type="button"
+                        className={drawerExternalDisposal === "skip" ? "active" : ""}
+                        onClick={() => setDrawerExternalDisposal("skip")}
+                      >
+                        保持跳过（默认）
+                      </button>
+                      <button
+                        type="button"
+                        className={drawerExternalDisposal === "override" ? "active" : ""}
+                        onClick={() => setDrawerExternalDisposal("override")}
+                      >
+                        覆盖替换（经脱敏 Diff）
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {drawerBlockedByHostPlugin && (
+                  <div className="mcp-external-notice" role="status">
+                    <strong>宿主插件已内置此 MCP，禁止重复下发</strong>
+                    <span className="mono-inline">请切换其他未安装的 AI 终端</span>
+                  </div>
+                )}
               </div>
 
-              {drawerMcp.envSchema.length > 0 && (
+              {/* OAuth 宿主边界提示（AC-11.10） */}
+              {drawerMcpAuth === "oauth_host" && (
+                <div className="drawer-section">
+                  <div className="mcp-oauth-card">
+                    <div className="asset-card-meta">
+                      <span className="badge badge--brand">宿主 IDE OAuth 授权登录</span>
+                      <span className="badge badge--success">零令牌代存</span>
+                    </div>
+                    <p>智枢仅写入远端端点配置，不代存 OAuth 令牌；写入后请在目标 IDE 中完成登录。</p>
+                  </div>
+                </div>
+              )}
+
+              {/* 参数与凭据模式（AC-11.11） */}
+              {drawerMcpAuth !== "oauth_host" && drawerMcpAuth !== "none" && drawerMcp.envSchema.length > 0 && (
                 <div className="drawer-section">
                   <div className="form-label-row">
-                    <h3>本机连接参数</h3>
+                    <h3>{isRemoteMcp(drawerMcp) ? "HTTP Header 凭据" : "本机连接参数"}</h3>
                     <span className="badge badge--success">
                       <ShieldCheck size={12} aria-hidden="true" />
-                      仅存本机
+                      {drawerCredentialMode === "env_ref" ? "零明文落盘" : "0o600 仅存本机"}
                     </span>
                   </div>
+
+                  <div className="segmented" role="group" aria-label="凭据存储模式">
+                    <button
+                      type="button"
+                      className={drawerCredentialMode === "inline_local" ? "active" : ""}
+                      onClick={() => switchDrawerCredentialMode("inline_local")}
+                    >
+                      本机密钥（0o600）
+                    </button>
+                    <button
+                      type="button"
+                      className={drawerCredentialMode === "env_ref" ? "active" : ""}
+                      onClick={() => switchDrawerCredentialMode("env_ref")}
+                    >
+                      引用系统环境变量
+                    </button>
+                  </div>
+
                   {drawerMcp.envSchema.map((field) => {
                     const revealed = !!revealedMcpKeys[field.key];
+                    const isEnvRef = drawerCredentialMode === "env_ref";
                     return (
                       <label className="form-field" key={field.key}>
                         <span className="form-label-row">
                           <span>
                             {field.label} {field.required ? "*" : ""}
                           </span>
-                          <span className="mono-inline">{field.key}</span>
+                          <span className="mono-inline">{isEnvRef ? "变量名（如 FEISHU_APP_SECRET）" : field.key}</span>
                         </span>
                         <div className="secret-input-wrap">
                           <input
-                            type={field.secret && !revealed ? "password" : "text"}
+                            type={!isEnvRef && field.secret && !revealed ? "password" : "text"}
                             className="form-input mono"
                             value={mcpEnvValues[field.key] ?? ""}
-                            placeholder={field.placeholder ?? ""}
+                            placeholder={isEnvRef ? field.key : field.placeholder ?? ""}
                             onChange={(event) => {
                               setOverlayError("");
                               setMcpEnvValues((current) => ({ ...current, [field.key]: event.target.value }));
                             }}
                           />
-                          {field.secret && (
+                          {!isEnvRef && field.secret && (
                             <button
                               type="button"
                               className="text-button secret-toggle-btn"
@@ -1279,6 +1712,70 @@ export function AssetsPage({
                   })}
                 </div>
               )}
+
+              {/* 显式测试连接（绝不自动执行） */}
+              <div className="drawer-section">
+                <div className="form-label-row">
+                  <h3>连通测试</h3>
+                  <button
+                    type="button"
+                    className="secondary-button btn-compact"
+                    disabled={busy || connTest?.loading}
+                    onClick={() => void runMcpConnectionTest(false)}
+                  >
+                    <PlugsConnected size={14} aria-hidden="true" />
+                    {connTest?.loading ? "测试中…" : "测试连接"}
+                  </button>
+                </div>
+
+                {connTest?.awaitingSpawnConfirm && (
+                  <div className="mcp-spawn-confirm" role="alert">
+                    <span>
+                      将启动本机子进程 <code>{drawerMcp.command}</code> 进行短超时只读握手并立即终止。
+                    </span>
+                    <button
+                      type="button"
+                      className="primary-button btn-compact"
+                      disabled={busy || connTest.loading}
+                      onClick={() => void runMcpConnectionTest(true)}
+                    >
+                      确认启动测试
+                    </button>
+                  </div>
+                )}
+
+                {connTest?.result && !connTest.awaitingSpawnConfirm && (
+                  <div
+                    className={`mcp-conn-result is-${
+                      connTest.result.status === "ok"
+                        ? "success"
+                        : connTest.result.status === "oauth_required"
+                          ? "brand"
+                          : connTest.result.status === "runtime_missing"
+                            ? "warning"
+                            : "danger"
+                    }`}
+                    role="status"
+                  >
+                    <span className="badge badge--muted">
+                      {connTest.result.status === "ok"
+                        ? "连通正常"
+                        : connTest.result.status === "oauth_required"
+                          ? "待 IDE OAuth 登录"
+                          : connTest.result.status === "runtime_missing"
+                            ? "缺少运行时"
+                            : "测试未通过"}
+                    </span>
+                    <span>{connTest.result.message}</span>
+                  </div>
+                )}
+
+                {connTest?.error && (
+                  <div className="inline-issue" role="alert">
+                    {connTest.error}
+                  </div>
+                )}
+              </div>
             </div>
 
             <footer className="drawer-footer">
@@ -1306,27 +1803,24 @@ export function AssetsPage({
               <button
                 type="button"
                 className="primary-button"
-                disabled={busy}
+                disabled={busy || drawerBlockedByHostPlugin || drawerBlockedBySkip}
                 onClick={() =>
-                  void startMcpPreview(
-                    drawerMcpInstalled ? "update" : "install",
-                    Boolean(drawerMcpInstalled?.issues.length),
-                  )
+                  void startMcpPreview(drawerMcpInstalled ? "update" : "install", drawerNeedsOverride)
                 }
               >
-                {drawerMcpInstalled?.issues.length ? "覆盖修复预览" : "查看配置变更"}
+                查看变更
               </button>
             </footer>
           </aside>
         </div>
       )}
 
-      {/* 本地导入预览弹窗 */}
+      {/* 本地导入审查弹窗 */}
       {pendingImport && (
         <div className="modal-backdrop">
-          <section className="modal" role="dialog" aria-modal="true" aria-label="导入预览">
+          <section className="modal" role="dialog" aria-modal="true" aria-label="确认导入本地资产">
             <header className="modal-header">
-              <h2>导入预览</h2>
+              <h2>导入本地资产</h2>
               <button
                 type="button"
                 className="icon-button"
@@ -1396,7 +1890,7 @@ export function AssetsPage({
         </div>
       )}
 
-      {/* 添加 / 编辑自定义 MCP 弹窗 */}
+      {/* 添加 / 编辑自定义 MCP 弹窗（仅 stdio 与 Streamable HTTP，绝无 SSE） */}
       {showAddMcp && (
         <div className="modal-backdrop">
           <section
@@ -1442,11 +1936,13 @@ export function AssetsPage({
                       setOverlayError("");
                       setCustomId(e.target.value);
                     }}
-                    placeholder="my-custom-mcp"
+                    placeholder="figma-remote"
                   />
                 </label>
                 <label className="form-field">
-                  <span className="form-label-row"><span>显示名称 *</span></span>
+                  <span className="form-label-row">
+                    <span>显示名称 *</span>
+                  </span>
                   <input
                     className="form-input"
                     value={customTitle}
@@ -1454,11 +1950,13 @@ export function AssetsPage({
                       setOverlayError("");
                       setCustomTitle(e.target.value);
                     }}
-                    placeholder="企业内部检索 MCP"
+                    placeholder="Figma Remote MCP"
                   />
                 </label>
                 <label className="form-field">
-                  <span className="form-label-row"><span>版本号</span></span>
+                  <span className="form-label-row">
+                    <span>版本号</span>
+                  </span>
                   <input
                     className="form-input mono"
                     value={customVersion}
@@ -1470,34 +1968,83 @@ export function AssetsPage({
                   />
                 </label>
                 <div className="form-field">
-                  <span className="form-label-row"><span>传输方式</span></span>
+                  <span className="form-label-row">
+                    <span>传输协议</span>
+                  </span>
                   <div className="segmented">
                     <button
                       type="button"
                       className={customTransport === "stdio" ? "active" : ""}
-                      onClick={() => {
-                        setOverlayError("");
-                        setCustomTransport("stdio");
-                      }}
+                      onClick={() => handleCustomTransportChange("stdio")}
                     >
                       stdio（本机命令）
                     </button>
                     <button
                       type="button"
-                      className={customTransport === "http" ? "active" : ""}
-                      onClick={() => {
-                        setOverlayError("");
-                        setCustomTransport("http");
-                      }}
+                      className={customTransport === "streamable-http" ? "active" : ""}
+                      onClick={() => handleCustomTransportChange("streamable-http")}
                     >
-                      HTTP（远程地址）
+                      Streamable HTTP（远程 HTTPS）
                     </button>
                   </div>
                 </div>
+
+                <div className="form-field">
+                  <span className="form-label-row">
+                    <span>认证方式</span>
+                  </span>
+                  <Dropdown<McpAuthMode>
+                    label="认证方式"
+                    value={customAuthMode}
+                    onChange={(next) => {
+                      setOverlayError("");
+                      setCustomAuthMode(next);
+                    }}
+                    options={
+                      customTransport === "stdio"
+                        ? [
+                            { value: "env_secret", label: "本机密钥（环境变量）" },
+                            { value: "none", label: "免认证" },
+                          ]
+                        : [
+                            { value: "oauth_host", label: "宿主 IDE OAuth 授权登录" },
+                            { value: "http_header", label: "Bearer / HTTP Header 令牌" },
+                            { value: "none", label: "免认证" },
+                          ]
+                    }
+                  />
+                </div>
+
+                {customAuthMode !== "none" && customAuthMode !== "oauth_host" && (
+                  <div className="form-field">
+                    <span className="form-label-row">
+                      <span>凭据存储模式</span>
+                    </span>
+                    <div className="segmented">
+                      <button
+                        type="button"
+                        className={customCredMode === "inline_local" ? "active" : ""}
+                        onClick={() => setCustomCredMode("inline_local")}
+                      >
+                        本机密钥（0o600）
+                      </button>
+                      <button
+                        type="button"
+                        className={customCredMode === "env_ref" ? "active" : ""}
+                        onClick={() => setCustomCredMode("env_ref")}
+                      >
+                        引用系统环境变量
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {customTransport === "stdio" ? (
                   <>
                     <label className="form-field">
-                      <span className="form-label-row"><span>启动命令 *</span></span>
+                      <span className="form-label-row">
+                        <span>启动命令 *</span>
+                      </span>
                       <input
                         className="form-input mono"
                         value={customCommand}
@@ -1509,7 +2056,9 @@ export function AssetsPage({
                       />
                     </label>
                     <label className="form-field">
-                      <span className="form-label-row"><span>命令参数（空格分隔）</span></span>
+                      <span className="form-label-row">
+                        <span>命令参数（空格分隔）</span>
+                      </span>
                       <input
                         className="form-input mono"
                         value={customArgs}
@@ -1523,7 +2072,9 @@ export function AssetsPage({
                   </>
                 ) : (
                   <label className="form-field">
-                    <span className="form-label-row"><span>远程地址（HTTPS / localhost）*</span></span>
+                    <span className="form-label-row">
+                      <span>远程地址（HTTPS / localhost）*</span>
+                    </span>
                     <input
                       className="form-input mono"
                       value={customUrl}
@@ -1531,27 +2082,55 @@ export function AssetsPage({
                         setOverlayError("");
                         setCustomUrl(e.target.value);
                       }}
-                      placeholder="https://mcp.example.com/sse"
+                      placeholder="https://mcp.example.com/mcp"
                     />
                   </label>
                 )}
+
+                {customAuthMode !== "none" && customAuthMode !== "oauth_host" && (
+                  <>
+                    <label className="form-field">
+                      <span className="form-label-row">
+                        <span>
+                          {customTransport === "streamable-http"
+                            ? "HTTP Header 字段（逗号分隔）"
+                            : "环境变量字段（逗号分隔）"}
+                        </span>
+                      </span>
+                      <input
+                        className="form-input mono"
+                        value={customEnvKeys}
+                        onChange={(e) => {
+                          setOverlayError("");
+                          setCustomEnvKeys(e.target.value);
+                        }}
+                        placeholder={customTransport === "streamable-http" ? "Authorization, X-API-Key" : "API_TOKEN, ORG_ID"}
+                      />
+                    </label>
+                    <label className="asset-card-meta">
+                      <input
+                        type="checkbox"
+                        checked={customEnvSecret}
+                        onChange={(e) => setCustomEnvSecret(e.target.checked)}
+                      />
+                      <span>默认脱敏显示上述参数值</span>
+                    </label>
+                  </>
+                )}
+
                 <label className="form-field">
                   <span className="form-label-row">
-                    <span>{customTransport === "http" ? "HTTP Header 字段（支持连字符，逗号分隔）" : "环境变量字段（逗号分隔）"}</span>
+                    <span>去重指纹（可选，包名或端点，逗号分隔）</span>
                   </span>
                   <input
                     className="form-input mono"
-                    value={customEnvKeys}
+                    value={customFingerprints}
                     onChange={(e) => {
                       setOverlayError("");
-                      setCustomEnvKeys(e.target.value);
+                      setCustomFingerprints(e.target.value);
                     }}
-                    placeholder={customTransport === "http" ? "X-API-Key, Authorization" : "API_TOKEN, ORG_ID"}
+                    placeholder="@scope/mcp-server"
                   />
-                </label>
-                <label className="asset-card-meta">
-                  <input type="checkbox" checked={customEnvSecret} onChange={(e) => setCustomEnvSecret(e.target.checked)} />
-                  <span>默认脱敏显示上述参数值</span>
                 </label>
               </div>
             </div>
@@ -1581,13 +2160,13 @@ export function AssetsPage({
         </div>
       )}
 
-      {/* 资产安装/更新/卸载预览弹窗 */}
+      {/* G-S01 · 资产变更审查弹窗 */}
       {assetPlanQueue && (
         <div className="modal-backdrop">
-          <section className="modal preview-modal" role="dialog" aria-modal="true" aria-label="资产变更预览">
+          <section className="modal preview-modal" role="dialog" aria-modal="true" aria-label="资产变更审查">
             <header className="modal-header">
               <h2>
-                {assetPlanQueue.force ? "覆盖修复" : ACTION_VERBS[assetPlanQueue.currentPlan.action]}预览 ·{" "}
+                {assetPlanQueue.force ? "覆盖修复" : ACTION_VERBS[assetPlanQueue.currentPlan.action]}变更审查 ·{" "}
                 {TOOL_LABELS[assetPlanQueue.currentPlan.ideId as AssetIde] ?? assetPlanQueue.currentPlan.ideId}
               </h2>
               <button type="button" className="icon-button" aria-label="关闭" disabled={busy} onClick={closeAssetPlanModal}>
@@ -1662,7 +2241,7 @@ export function AssetsPage({
               </button>
               {assetPlanQueue.remainingTools.length > 0 && (
                 <button type="button" className="secondary-button" disabled={busy} onClick={() => void skipCurrentAssetPlan()}>
-                  跳过此工具并继续
+                  跳过此终端并继续
                 </button>
               )}
               {assetPlanQueue.currentPlan.conflicts.length > 0 && !assetPlanQueue.force && (
@@ -1672,7 +2251,7 @@ export function AssetsPage({
                   disabled={busy}
                   onClick={() => void retryCurrentAssetPlanWithForce()}
                 >
-                  覆盖修复预览
+                  覆盖修复
                 </button>
               )}
               <button
@@ -1694,13 +2273,13 @@ export function AssetsPage({
         </div>
       )}
 
-      {/* 06 · 态 C：MCP 脱敏配置预览弹窗 */}
+      {/* G-S01 · MCP 脱敏配置变更审查弹窗 */}
       {mcpPreview && (
         <div className="modal-backdrop">
-          <section className="modal preview-modal" role="dialog" aria-modal="true" aria-label="MCP 脱敏配置预览">
+          <section className="modal preview-modal" role="dialog" aria-modal="true" aria-label="MCP 脱敏配置变更审查">
             <header className="modal-header">
               <h2>
-                MCP {mcpPreview.force ? "覆盖修复" : ACTION_VERBS[mcpPreview.action]}确认 · {TOOL_LABELS[mcpPreview.toolId]}
+                MCP {mcpPreview.force ? "覆盖修复" : ACTION_VERBS[mcpPreview.action]}审查 · {TOOL_LABELS[mcpPreview.toolId]}
               </h2>
               <button type="button" className="icon-button" aria-label="关闭" disabled={busy} onClick={closeMcpPreviewModal}>
                 <X size={18} />
@@ -1747,14 +2326,14 @@ export function AssetsPage({
               <button type="button" className="secondary-button" disabled={busy} onClick={closeMcpPreviewModal}>
                 返回
               </button>
-              {mcpPreview.conflicts.length > 0 && !mcpPreview.force && (
+              {mcpPreview.conflicts.length > 0 && !mcpPreview.force && !mcpPreview.conflicts.some((c) => c.includes("宿主插件")) && (
                 <button
                   type="button"
                   className="secondary-button"
                   disabled={busy}
                   onClick={() => void startMcpPreview(mcpPreview.action, true)}
                 >
-                  覆盖修复预览
+                  覆盖修复
                 </button>
               )}
               <button

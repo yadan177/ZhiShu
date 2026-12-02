@@ -1,14 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowClockwise, Cpu, FolderSimple, GitDiff, SquaresFour, X } from "@phosphor-icons/react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Cpu, FolderSimple, GitDiff, Monitor, Moon, Pulse, Question, SquaresFour, Sun, X } from "@phosphor-icons/react";
+import { AppearancePopover } from "./AppearancePopover";
+import { CommandPalette } from "./CommandPalette";
+import { MAIN_MODULES, type CommandAction } from "./command-data";
+import { docsApiFrom, type DocsDestination } from "./docs-data";
+import { DocsCenterPage } from "./DocsCenterPage";
+import { HelpUpdatePopover } from "./HelpUpdatePopover";
+import { hasOpenDialog } from "./overlay";
+import { getThemeMode, setThemeMode, subscribeTheme } from "./theme";
 import { ImportsPage } from "./ImportsPage";
 import { AssetsPage } from "./AssetsPage";
 import { ZhiShuMark } from "./BrandIcons";
 import { APP_COPY } from "./copy";
 import { recommendedRuleSelection, selectableProjectTargets, toggleRuleInstallOption } from "./rule-selection";
 import { EvolutionPage } from "./EvolutionPage";
+import { OverviewPage } from "./OverviewPage";
 import { PreviewDialog } from "./PreviewDialog";
-import { ProjectRulesPage } from "./ProjectRulesPage";
-import { ProjectsPage } from "./ProjectsPage";
+import { ProjectsWorkbench } from "./ProjectsWorkbench";
 import { ToolsPage } from "./ToolsAndSourcesPages";
 import {
   formatErrorMessage,
@@ -24,7 +32,19 @@ import {
 } from "./types";
 
 export function App() {
-  const [view, setView] = useState<ActiveView>("projects");
+  const [view, setView] = useState<ActiveView>("overview");
+  const previousBusinessView = useRef<ActiveView>("overview");
+  const [docSlug, setDocSlug] = useState<string>();
+  const [initialAssetTab, setInitialAssetTab] = useState<"plugins" | "skills" | "mcp">("plugins");
+  const [guideRequest, setGuideRequest] = useState(0);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const themeMode = useSyncExternalStore(subscribeTheme, getThemeMode);
+  const docsApi = useMemo(() => docsApiFrom(window.zhishu), []);
+  const closeHelp = useCallback(() => setHelpOpen(false), []);
+  const closeAppearance = useCallback(() => setAppearanceOpen(false), []);
+  const closeCommand = useCallback(() => setCommandOpen(false), []);
   const [initialAssetKey, setInitialAssetKey] = useState<string>();
   const [mode, setMode] = useState<RuleMode>("install");
   const [status, setStatus] = useState<ProjectStatus>();
@@ -162,10 +182,10 @@ export function App() {
     setPreviewError("");
   }
 
-  function showProject(selected: ProjectStatus, openRules = true): void {
+  function showProject(selected: ProjectStatus, openProjects = true): void {
     syncProjectViewState(selected);
     setNotice("");
-    if (openRules) setView("rules");
+    if (openProjects) setView("projects");
   }
 
   function refreshProjects(): void {
@@ -361,15 +381,17 @@ export function App() {
     );
   }
 
-  function softwareAction(): void {
+  const softwareInFlight = useRef(false);
+  function softwareAction(checkOnly = false): void {
     const desktop = window.zhishu;
-    if (!desktop || softwareBusy) return;
+    if (!desktop || softwareInFlight.current) return;
+    softwareInFlight.current = true;
     setSoftwareBusy(true);
     setSoftwareToast(undefined);
     void (async () => {
       try {
-        if (softwareState?.phase === "manual") return await desktop.openSoftwareDownload();
-        if (softwareState?.phase === "ready") {
+        if (!checkOnly && softwareState?.phase === "manual") return await desktop.openSoftwareDownload();
+        if (!checkOnly && softwareState?.phase === "ready") {
           const next = await desktop.installSoftwareUpdate();
           if (next?.phase === "error") {
             setSoftwareToast({ tone: "error", text: next.message ?? "启动安装失败" });
@@ -378,10 +400,10 @@ export function App() {
           }
           return;
         }
-        if (
+        if (!checkOnly && (
           softwareState?.phase === "available" ||
           (softwareState?.phase === "error" && softwareState.availableVersion && softwareState.installMode)
-        ) {
+        )) {
           const next = await desktop.downloadSoftwareUpdate();
           if (next.phase === "error") {
             setSoftwareToast({ tone: "error", text: next.message ?? "下载软件更新失败" });
@@ -395,6 +417,7 @@ export function App() {
       } catch (problem) {
         setSoftwareToast({ tone: "error", text: formatErrorMessage(problem) });
       } finally {
+        softwareInFlight.current = false;
         setSoftwareBusy(false);
       }
     })();
@@ -403,7 +426,7 @@ export function App() {
   function cancelSoftwareDownload(): void {
     const desktop = window.zhishu;
     if (!desktop?.cancelSoftwareDownload) return;
-    void desktop.cancelSoftwareDownload();
+    void desktop.cancelSoftwareDownload().catch((problem) => setSoftwareToast({ tone: "error", text: formatErrorMessage(problem) }));
   }
 
   function openBrowserSoftwareDownload(): void {
@@ -415,7 +438,6 @@ export function App() {
   }
 
   const navLocked = busy || subPageBusy;
-  const isSoftwareDownloading = softwareState?.phase === "downloading" || softwareState?.phase === "verifying";
   const hasSoftwareUpdate =
     softwareState?.phase === "available" ||
     softwareState?.phase === "manual" ||
@@ -449,163 +471,122 @@ export function App() {
     setError("");
     setNotice("");
     if (next !== "assets") setInitialAssetKey(undefined);
+    if (next === "docs" && view !== "docs") previousBusinessView.current = view;
+    if (next !== "evolution") setGuideRequest(0);
+    setHelpOpen(false);
+    setAppearanceOpen(false);
     setView(next);
   }
+
+  function openDocs(slug?: string): void {
+    if (navLocked) return;
+    if (slug) setDocSlug(slug);
+    navigateTo("docs");
+  }
+  function openGuide(): void {
+    if (navLocked) return;
+    navigateTo("evolution");
+    setGuideRequest((value) => value + 1);
+  }
+  function followDocDestination(destination: DocsDestination): void {
+    if (navLocked) return;
+    if (destination.assetTab) setInitialAssetTab(destination.assetTab);
+    if (destination.guide) openGuide();
+    else navigateTo(destination.view);
+  }
+  function executeCommand(action: CommandAction): void {
+    if (navLocked) return;
+    switch (action.kind) {
+      case "view": navigateTo(action.view); break;
+      case "project": selectProject(action.root); break;
+      case "doc": openDocs(action.slug); break;
+      case "theme": setThemeMode(action.mode); break;
+      case "guide": openGuide(); break;
+      case "check-update": setHelpOpen(true); softwareAction(true); break;
+    }
+  }
+  useEffect(() => {
+    function onShortcut(event: KeyboardEvent) {
+      if (event.key.toLocaleLowerCase() !== "k" || !(event.metaKey || event.ctrlKey) || event.altKey || event.isComposing) return;
+      event.preventDefault();
+      if (navLocked || preview) return;
+      if (commandOpen) { setCommandOpen(false); return; }
+      if (hasOpenDialog()) return;
+      setCommandOpen(true);
+    }
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, [navLocked, preview, commandOpen]);
+
+  useEffect(() => {
+    if ((view !== "projects" && view !== "rules") || status || busy || !window.zhishu) return;
+    const firstValid = projects.find((item) => !item.error);
+    if (!firstValid) return;
+    let cancelled = false;
+    void window.zhishu
+      .selectProject(firstValid.root)
+      .then((selected) => {
+        if (!cancelled) syncProjectViewState(selected);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [view, status, busy, projects]);
+
+  const workspaceBlocked = helpOpen || appearanceOpen || commandOpen || Boolean(preview);
 
   return (
     <div className="shell">
       <aside className="sidebar" aria-label="主导航">
-        <div className="sidebar-brand">
-          <ZhiShuMark size={32} />
-          <div className="sidebar-brand-text">
-            <span className="sidebar-brand-name">{APP_COPY.brandName}</span>
-            <span className="sidebar-brand-sub">{APP_COPY.brandEn}</span>
-          </div>
-        </div>
-
+        <div className="sidebar-brand" title="智枢 ZhiShu"><ZhiShuMark size={30} /><span className="sr-only">智枢</span></div>
         <nav className="sidebar-nav">
-          <button
-            type="button"
-            className={`sidebar-nav-item${view === "projects" || view === "rules" ? " active" : ""}`}
-            disabled={navLocked}
-            onClick={() => navigateTo("projects")}
-          >
-            <FolderSimple size={17} aria-hidden="true" />
-            <span className="sidebar-nav-label">{APP_COPY.nav.projects}</span>
-            <span className="sidebar-nav-count">{projects.length}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`sidebar-nav-item${(view === "assets" || view === "imports") ? " active" : ""}`}
-            disabled={navLocked}
-            onClick={() => navigateTo("assets")}
-          >
-            <SquaresFour size={17} aria-hidden="true" />
-            <span className="sidebar-nav-label">{APP_COPY.nav.assets}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`sidebar-nav-item${view === "tools" ? " active" : ""}`}
-            disabled={navLocked}
-            onClick={() => navigateTo("tools")}
-          >
-            <Cpu size={17} aria-hidden="true" />
-            <span className="sidebar-nav-label">{APP_COPY.nav.tools}</span>
-          </button>
-
-
-          <button
-            type="button"
-            className={`sidebar-nav-item${view === "evolution" ? " active" : ""}`}
-            disabled={navLocked}
-            onClick={() => navigateTo("evolution")}
-          >
-            <GitDiff size={17} aria-hidden="true" />
-            <span className="sidebar-nav-label">{APP_COPY.nav.evolution}</span>
-            {evolutionBadgeCount > 0 && (
-              <span className="sidebar-nav-count">{evolutionBadgeCount}</span>
-            )}
-          </button>
+          {MAIN_MODULES.map((item) => {
+            const Icon = { overview: Pulse, projects: FolderSimple, assets: SquaresFour, tools: Cpu, evolution: GitDiff }[item.view];
+            const active = view === item.view || (item.view === "projects" && view === "rules") || (item.view === "assets" && view === "imports");
+            return <button key={item.view} type="button" className={`sidebar-nav-item${active ? " active" : ""}`} aria-current={active ? "page" : undefined} disabled={navLocked} onClick={() => navigateTo(item.view)} title={item.label}>
+              <Icon size={18} weight="regular" aria-hidden="true" /><span className="sidebar-nav-label">{item.label}</span>
+              {item.view === "evolution" && evolutionBadgeCount > 0 && <span className="rail-badge" aria-label={`${evolutionBadgeCount} 项待处理`}>{evolutionBadgeCount > 99 ? "99+" : evolutionBadgeCount}</span>}
+            </button>;
+          })}
         </nav>
-
         <div className="sidebar-footer">
-          <div className="version-card">
-            <div className="version-card-row">
-              <span className="version-tag">
-                {softwareState?.currentVersion ? `v${softwareState.currentVersion}` : "v—"}
-              </span>
-              {softwareState?.phase === "ready" && (
-                <span className="badge badge--success">已就绪</span>
-              )}
-              {softwareState?.phase !== "ready" && hasSoftwareUpdate && softwareState?.availableVersion && (
-                <span className="badge badge--brand">v{softwareState.availableVersion}</span>
-              )}
-              {!hasSoftwareUpdate && softwareState?.phase === "current" && (
-                <span className="badge badge--success">最新</span>
-              )}
-            </div>
-            {isSoftwareDownloading && (
-              <div
-                className="version-progress"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={softwareState?.percent ?? 0}
-              >
-                <div
-                  className="version-progress-fill"
-                  style={{ width: `${Math.max(4, Math.min(100, softwareState?.percent ?? 0))}%` }}
-                />
-              </div>
-            )}
-            {!unavailable && (
-              <div className="version-action-row">
-                <button
-                  type="button"
-                  className={`version-action${hasSoftwareUpdate ? " has-update" : ""}`}
-                  onClick={softwareAction}
-                  disabled={
-                    softwareBusy ||
-                    softwareState?.phase === "downloading" ||
-                    softwareState?.phase === "verifying" ||
-                    softwareState?.phase === "installing" ||
-                    softwareState?.phase === "checking"
-                  }
-                  title={softwareToast?.text || softwareState?.message || undefined}
-                >
-                  <ArrowClockwise size={13} aria-hidden="true" />
-                  {softwareLabel}
-                </button>
-                {softwareState?.phase === "downloading" && (
-                  <button
-                    type="button"
-                    className="version-cancel"
-                    onClick={cancelSoftwareDownload}
-                  >
-                    取消
-                  </button>
-                )}
-              </div>
-            )}
-            {softwareState?.phase === "error" && softwareState.availableVersion && (
-              <div className="version-error-row">
-                <span className="version-error-text" title={softwareState.message || softwareToast?.text}>
-                  {softwareState.message || softwareToast?.text || "下载失败"}
-                </span>
-                <button
-                  type="button"
-                  className="version-fallback-link"
-                  onClick={openBrowserSoftwareDownload}
-                >
-                  浏览器下载
-                </button>
-              </div>
-            )}
-          </div>
+          <button type="button" className={`rail-action${helpOpen || view === "docs" ? " active" : ""}`} aria-label="帮助与文档" title="帮助与文档" aria-haspopup="dialog" aria-expanded={helpOpen} disabled={navLocked} onClick={() => { if (hasOpenDialog()) return; setHelpOpen(true); }}><Question size={18} weight="regular" /></button>
+          <button type="button" className={`rail-action${appearanceOpen ? " active" : ""}`} aria-label="外观偏好" title="外观偏好" aria-haspopup="dialog" aria-expanded={appearanceOpen} disabled={navLocked} onClick={() => { if (hasOpenDialog()) return; setAppearanceOpen(true); }}>{themeMode === "system" ? <Monitor size={18} /> : themeMode === "light" ? <Sun size={18} /> : <Moon size={18} />}</button>
+          <button type="button" className="rail-version" aria-label={`软件版本 ${softwareState?.currentVersion ?? "未知"}${hasSoftwareUpdate ? "，有可用更新" : ""}`} aria-haspopup="dialog" aria-expanded={helpOpen} disabled={navLocked} onClick={() => { if (hasOpenDialog()) return; setHelpOpen(true); }}>v{softwareState?.currentVersion ?? "—"}{hasSoftwareUpdate && <span className="rail-update-dot" />}</button>
         </div>
       </aside>
 
-      <main className="workspace">
-        {view === "projects" && (
-          <ProjectsPage
+      <main className="workspace" inert={workspaceBlocked}>
+        {view === "overview" && (
+          <OverviewPage
+            api={window.zhishu}
             projects={projects}
-            currentRoot={status?.root}
+            evolutionBadgeCount={evolutionBadgeCount}
             busy={busy}
             unavailable={unavailable}
             error={error}
             notice={notice}
-            onRefresh={refreshProjects}
-            onAddProject={() => chooseProject(false)}
+            onRefreshProjects={refreshProjects}
+            onAddProject={() => chooseProject(true)}
             onSelectProject={selectProject}
             onRecoverProject={(root) => recoverProject(root)}
-            onForgetProject={forgetProject}
+            onOpenCommandPalette={() => {
+              if (!hasOpenDialog()) setCommandOpen(true);
+            }}
+            onNavigateProjects={() => navigateTo("projects")}
+            onNavigateAssets={(tab) => {
+              if (tab) setInitialAssetTab(tab);
+              navigateTo("assets");
+            }}
+            onNavigateTools={() => navigateTo("tools")}
+            onNavigateEvolution={() => navigateTo("evolution")}
+            onOpenDocs={(slug) => openDocs(slug)}
           />
         )}
-
-        {view === "rules" && (
-          <ProjectRulesPage
+        {view === "docs" && <DocsCenterPage api={docsApi} initialSlug={docSlug} onSlugChange={setDocSlug} onReturn={() => navigateTo(previousBusinessView.current)} onNavigate={followDocDestination} />}
+        {(view === "projects" || view === "rules") && (
+          <ProjectsWorkbench
             projects={projects}
             status={status}
             mode={mode}
@@ -616,9 +597,11 @@ export function App() {
             unavailable={unavailable}
             error={error}
             notice={notice}
-            onBackToProjects={() => navigateTo("projects")}
+            onRefreshProjects={refreshProjects}
             onRefreshProject={refreshCurrentProject}
+            onAddProject={() => chooseProject(true)}
             onSelectProject={selectProject}
+            onForgetProject={forgetProject}
             onChangeMode={(nextMode) => {
               setMode(nextMode);
               clearPreview();
@@ -628,21 +611,25 @@ export function App() {
             onToggleRulepack={toggleRulepack}
             onApplyRecommendation={applyRecommendation}
             onToggleTarget={toggleTarget}
-            onRecover={() => recoverProject(status?.root)}
+            onRecover={(root) => recoverProject(root ?? status?.root)}
             onCheckUpdate={checkForUpdate}
             onOpenPreview={openPreview}
             onPreviewRepair={openRepairPreview}
             onPreviewForceUninstall={openForceUninstallPreview}
+            onOpenDocs={(slug) => openDocs(slug)}
           />
         )}
 
-        {view === "assets" && <AssetsPage api={window.zhishu} initialAssetKey={initialAssetKey} onOpenImports={() => navigateTo("imports")} onBusyChange={handleSubPageBusyChange} />}
+        {view === "assets" && <AssetsPage api={window.zhishu} initialTab={initialAssetTab} initialAssetKey={initialAssetKey} onOpenImports={() => navigateTo("imports")} onOpenDocs={(slug) => openDocs(slug)} onOpenTools={() => navigateTo("tools")} onBusyChange={handleSubPageBusyChange} />}
         {view === "imports" && <ImportsPage api={window.zhishu} onBack={() => navigateTo("assets")} onInstall={(key) => { setInitialAssetKey(key); navigateTo("assets"); }} onBusyChange={handleSubPageBusyChange} />}
 
         {view === "tools" && (
           <ToolsPage
             api={window.zhishu}
-            onOpenAssets={() => navigateTo("assets")}
+            onOpenAssets={(tab) => {
+              if (tab) setInitialAssetTab(tab);
+              navigateTo("assets");
+            }}
             onBusyChange={handleSubPageBusyChange}
           />
         )}
@@ -650,12 +637,21 @@ export function App() {
         {view === "evolution" && (
           <EvolutionPage
             api={window.zhishu}
+            guideRequest={guideRequest}
             onBadgeCountChange={setEvolutionBadgeCount}
             onOpenProjects={() => navigateTo("projects")}
+            onOpenAssets={() => {
+              setInitialAssetTab("plugins");
+              navigateTo("assets");
+            }}
             onBusyChange={handleSubPageBusyChange}
           />
         )}
       </main>
+
+      {helpOpen && <HelpUpdatePopover api={docsApi} softwareState={softwareState} softwareBusy={softwareBusy} softwareLabel={softwareLabel} hasSoftwareUpdate={Boolean(hasSoftwareUpdate)} softwareError={softwareToast?.tone === "error" ? softwareToast.text : undefined} unavailable={unavailable} onAction={() => softwareAction()} onCheck={() => softwareAction(true)} onCancelDownload={cancelSoftwareDownload} onBrowserDownload={openBrowserSoftwareDownload} onDocs={() => openDocs()} onGuide={openGuide} onClose={closeHelp} />}
+      {appearanceOpen && <AppearancePopover mode={themeMode} onChange={setThemeMode} onClose={closeAppearance} />}
+      {commandOpen && <CommandPalette projects={projects} api={docsApi} onClose={closeCommand} onExecute={executeCommand} />}
 
       {preview && (
         <PreviewDialog

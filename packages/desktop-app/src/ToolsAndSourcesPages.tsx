@@ -1,16 +1,22 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowClockwise, Check, CheckCircle, FolderOpen, PencilSimple, Plus, ShieldCheck, Trash, WarningCircle, X } from "@phosphor-icons/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowClockwise, CheckCircle, Lightning, ShieldCheck, WarningCircle, X } from "@phosphor-icons/react";
+import { BatchPluginUpdateModal } from "./BatchPluginUpdateModal";
 import { AssetGlyph, IconTile, glyphForAsset } from "./BrandIcons";
-import { APP_COPY } from "./copy";
 import { Dropdown } from "./Dropdown";
+import { formatMcpTransport } from "./mcp-ui-data";
 import { getNavigationData } from "./navigation-data";
+import { compareSemver, normalizeDigest, summarizeUpdatableOfficialPlugins } from "./overview-data";
 import { useNavigationData } from "./useNavigationData";
 import {
   formatErrorMessage,
   type AssetIde,
+  type BatchPluginUpdateItem,
+  type BatchPluginUpdatePlan,
+  type BatchPluginUpdateResult,
   type DesktopApi,
   type InstalledAssetRecord,
   type InstalledMcpRecord,
+  type McpDiscoveryResult,
   type McpPreview,
   type McpServerDefinition,
   type McpToolId,
@@ -42,31 +48,6 @@ const CAPABILITY_LABELS: Record<"rules" | "skill" | "mcp" | "plugin", string> = 
 const CAPABILITY_ORDER: Array<"rules" | "skill" | "mcp" | "plugin"> = ["rules", "skill", "mcp", "plugin"];
 
 const ACTION_VERBS = { install: "安装", update: "更新", uninstall: "卸载" } as const;
-
-function compareSemver(a: string, b: string): number {
-  const splitVer = (value: string): [string, string | undefined] => {
-    const idx = value.indexOf("-");
-    return idx === -1 ? [value, undefined] : [value.slice(0, idx), value.slice(idx + 1)];
-  };
-  const [aCore, aPre] = splitVer(a);
-  const [bCore, bPre] = splitVer(b);
-  const aParts = aCore.split(".").map((n) => Number.parseInt(n, 10) || 0);
-  const bParts = bCore.split(".").map((n) => Number.parseInt(n, 10) || 0);
-  for (let i = 0; i < 3; i++) {
-    const diff = (aParts[i] ?? 0) - (bParts[i] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  if (!aPre && bPre) return 1;
-  if (aPre && !bPre) return -1;
-  if (aPre && bPre) return aPre.localeCompare(bPre);
-  return 0;
-}
-
-function normalizeDigest(digest?: string): string | undefined {
-  if (!digest) return undefined;
-  const cleaned = digest.replace(/^sha256:/i, "");
-  return /^[a-f0-9]{64}$/i.test(cleaned) ? cleaned.toLowerCase() : undefined;
-}
 
 function formatCompactPath(rawPath: string): string {
   const unixHome = /^\/(?:Users|home)\/[^/]+(\/.*)?$/.exec(rawPath);
@@ -101,7 +82,7 @@ export function ToolsPage({
   onBusyChange,
 }: {
   api?: DesktopApi;
-  onOpenAssets: () => void;
+  onOpenAssets: (tab?: "plugins" | "skills" | "mcp") => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
   const navigation = useNavigationData(api);
@@ -115,6 +96,12 @@ export function ToolsPage({
   const installedMcps = navigation.snapshot?.mcps ?? [];
   const snapshotLoading = Boolean(api && navigation.snapshot === undefined && !navigation.errors.snapshot);
   const [updateKeys, setUpdateKeys] = useState<Record<string, string>>({});
+
+  // M3-S01：当前单选终端作用域的批量插件更新与外部 MCP 探测
+  const [batchPlan, setBatchPlan] = useState<BatchPluginUpdatePlan>();
+  const [batchResult, setBatchResult] = useState<BatchPluginUpdateResult>();
+  const [batchApplying, setBatchApplying] = useState(false);
+  const [toolMcpDiscovery, setToolMcpDiscovery] = useState<McpDiscoveryResult>();
 
   const [showLegacyModal, setShowLegacyModal] = useState(false);
   const [selectedLegacyAssets, setSelectedLegacyAssets] = useState<string[]>([]);
@@ -131,7 +118,7 @@ export function ToolsPage({
   >();
 
   const [actionBusy, setBusy] = useState(false);
-  const busy = actionBusy || snapshotLoading;
+  const busy = actionBusy || batchApplying || snapshotLoading;
   const [actionError, setError] = useState("");
   const error = actionError || Object.values(navigation.errors).filter(Boolean).join("；");
   const [overlayError, setOverlayError] = useState("");
@@ -196,6 +183,72 @@ export function ToolsPage({
   const visibleLegacyMcps = legacyMcps.filter((item) => item.toolId === selectedToolId);
   const totalLegacyCount = visibleLegacy.length + visibleLegacyMcps.length;
 
+  const toolUpdatableSummary = useMemo(
+    () => (selectedToolId ? summarizeUpdatableOfficialPlugins(sources, installedAssets, tools, selectedToolId) : { pluginCount: 0, targetCount: 0, driftedCount: 0 }),
+    [sources, installedAssets, tools, selectedToolId],
+  );
+
+  useEffect(() => {
+    if (!api?.discoverExternalMcps || (selectedToolId !== "codex" && selectedToolId !== "antigravity")) {
+      setToolMcpDiscovery(undefined);
+      return;
+    }
+    let cancelled = false;
+    void api
+      .discoverExternalMcps({ toolId: selectedToolId })
+      .then((res) => {
+        if (!cancelled) setToolMcpDiscovery(res);
+      })
+      .catch(() => {
+        if (!cancelled) setToolMcpDiscovery(undefined);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, selectedToolId, installedMcps.length]);
+
+  const unmanagedExternalMcps = useMemo(
+    () => (toolMcpDiscovery?.servers ?? []).filter((entry) => !entry.managed),
+    [toolMcpDiscovery],
+  );
+
+  async function openScopedBatchUpdate(): Promise<void> {
+    if (!api || !selectedToolId) return;
+    await run(async () => {
+      const plan = await api.planBatchPluginUpdate({ toolId: selectedToolId });
+      if (!mountedRef.current) return;
+      setOverlayError("");
+      setBatchResult(undefined);
+      setBatchPlan(plan);
+    });
+  }
+
+  async function executeScopedBatchUpdate(items: BatchPluginUpdateItem[]): Promise<void> {
+    if (!api || items.length === 0 || batchApplying) return;
+    setBatchApplying(true);
+    onBusyChange?.(true);
+    setOverlayError("");
+    try {
+      const result = await api.applyBatchPluginUpdate(items);
+      await refreshAll(api);
+      if (!mountedRef.current) return;
+      if (result.failed.length === 0 && result.skippedDrifted.length === 0) {
+        setBatchPlan(undefined);
+        setBatchResult(undefined);
+        setNotice(`已完成一键更新：${result.succeeded.length} 项插件`);
+      } else {
+        setBatchResult(result);
+      }
+    } catch (problem) {
+      if (mountedRef.current) setOverlayError(formatErrorMessage(problem));
+    } finally {
+      if (mountedRef.current) {
+        setBatchApplying(false);
+        onBusyChange?.(false);
+      }
+    }
+  }
+
   function openLegacyModal(): void {
     setOverlayError("");
     setSelectedLegacyAssets(visibleLegacy.map((item) => item.key));
@@ -257,7 +310,7 @@ export function ToolsPage({
     <div className="workspace-scroll">
       <header className="page-header">
         <div className="page-header-left">
-          <h1>{APP_COPY.nav.tools}</h1>
+          <h1>AI 终端</h1>
           {tools.length > 0 && <span className="badge badge--brand">已检测 {tools.length} 个</span>}
         </div>
         <div className="page-header-actions">
@@ -272,13 +325,13 @@ export function ToolsPage({
             <ArrowClockwise size={15} aria-hidden="true" />
             重新检查
           </button>
-          <button type="button" className="primary-button" onClick={onOpenAssets}>
-            前往{APP_COPY.nav.assets}
+          <button type="button" className="primary-button" onClick={() => onOpenAssets("plugins")}>
+            前往能力中心
           </button>
         </div>
       </header>
 
-      <div className="tool-toggle-group" role="tablist" aria-label="AI 工具">
+      <div className="tool-toggle-group" role="tablist" aria-label="AI 终端">
         {tools.map((tool, index) => (
           <button key={tool.id} type="button" role="tab" id={`tool-tab-${tool.id}`} aria-selected={selectedToolId === tool.id}
             aria-controls="tool-panel" tabIndex={selectedToolId === tool.id ? 0 : -1}
@@ -299,7 +352,19 @@ export function ToolsPage({
       {currentTool && <div className="tool-details" role="tabpanel" id="tool-panel" aria-labelledby={`tool-tab-${currentTool.id}`}>
         <span className={`badge ${currentTool.available ? "badge--success" : "badge--muted"}`}>{currentTool.statusLabel}</span>
         <span className="mono-inline" title={currentTool.paths.join("\n")}>{currentTool.displayPath}</span>
-        <span>{formatCapabilities(currentTool)}</span><span>{formatToolCount(currentTool)}</span>
+        <span>{formatCapabilities(currentTool)}</span>
+        <span>{formatToolCount(currentTool)}</span>
+        {toolUpdatableSummary.pluginCount > 0 && (
+          <button
+            type="button"
+            className="primary-button btn-compact tool-details-batch-btn"
+            disabled={busy || !api}
+            onClick={() => void openScopedBatchUpdate()}
+          >
+            <Lightning size={14} aria-hidden="true" />
+            一键更新 ({toolUpdatableSummary.pluginCount})
+          </button>
+        )}
       </div>}
 
       {totalLegacyCount > 0 && (
@@ -342,10 +407,10 @@ export function ToolsPage({
         ) : totalVisibleCount === 0 ? (
           <div className="empty-state">
             <span>
-              {selectedToolId ? `${TOOL_LABELS[selectedToolId]} 暂无已安装的插件、技能或 MCP` : "尚未检测到 AI 工具"}
+              {selectedToolId ? `${TOOL_LABELS[selectedToolId]} 暂无已安装的插件、技能或 MCP` : "尚未检测到 AI 终端"}
             </span>
-            <button type="button" className="primary-button" onClick={onOpenAssets}>
-              前往{APP_COPY.nav.assets}
+            <button type="button" className="primary-button" onClick={() => onOpenAssets("plugins")}>
+              前往能力中心
             </button>
           </div>
         ) : (
@@ -774,6 +839,43 @@ export function ToolsPage({
         )}
       </section>
 
+      {unmanagedExternalMcps.length > 0 && selectedToolId && (
+        <section className="surface-card external-mcp-section" aria-label="当前终端探测到的外部 MCP">
+          <div className="card-header">
+            <div className="tools-list-header-left">
+              <h2>{TOOL_LABELS[selectedToolId]} · 外部与宿主插件 MCP</h2>
+              <span className="badge badge--muted">只读探测 · {unmanagedExternalMcps.length}</span>
+            </div>
+            <button type="button" className="text-button" onClick={() => onOpenAssets("mcp")}>
+              前往 MCP 配置
+            </button>
+          </div>
+          <div className="external-mcp-list">
+            {unmanagedExternalMcps.map((entry) => (
+              <div className="external-mcp-row" key={`${entry.toolId}:${entry.source}:${entry.id}`}>
+                <div className="external-mcp-main">
+                  <strong>{entry.id}</strong>
+                  <span className="badge badge--mcp">{formatMcpTransport(entry.transport)}</span>
+                  <span className={`badge ${entry.source === "host-plugin" ? "badge--enterprise" : "badge--warning"}`}>
+                    {entry.source === "host-plugin"
+                      ? `宿主插件自带${entry.pluginId ? ` (${entry.pluginId})` : ""} · 只读`
+                      : "IDE 已有 · 外部配置"}
+                  </span>
+                  {entry.matchedDefinitionId && (
+                    <span className="badge badge--brand">
+                      匹配 {entry.matchedDefinitionId}
+                    </span>
+                  )}
+                </div>
+                <span className="mono-inline" title={entry.sourcePath}>
+                  {formatCompactPath(entry.sourcePath)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {error && (
         <div className="feedback-error" role="alert">
           <WarningCircle size={17} style={{ flex: "none" }} />
@@ -785,6 +887,24 @@ export function ToolsPage({
           <CheckCircle size={17} style={{ flex: "none" }} />
           <span>{notice}</span>
         </div>
+      )}
+
+      {/* M2-S04 / G-S02 · 当前单选终端批量一键更新 */}
+      {batchPlan && selectedToolId && (
+        <BatchPluginUpdateModal
+          plan={batchPlan}
+          scopeLabel={TOOL_LABELS[selectedToolId]}
+          applying={batchApplying}
+          result={batchResult}
+          error={overlayError}
+          onApply={(items) => void executeScopedBatchUpdate(items)}
+          onRetryFailed={(items) => void executeScopedBatchUpdate(items)}
+          onClose={() => {
+            setBatchPlan(undefined);
+            setBatchResult(undefined);
+            setOverlayError("");
+          }}
+        />
       )}
 
       {/* 接管旧版记录预览弹窗 (04-C) */}
@@ -1169,24 +1289,24 @@ export function ToolsPage({
                   }
                 }}
               >
-                {editingMcp.force ? "覆盖修复预览" : "查看配置变更"}
+                {editingMcp.force ? "查看变更" : "查看变更"}
               </button>
             </footer>
           </section>
         </div>
       )}
 
-      {/* 资产更新/卸载/覆盖修复预览弹窗 */}
+      {/* 资产变更审查弹窗 */}
       {assetPlan && (
         <div className="modal-backdrop">
-          <section className="modal preview-modal" role="dialog" aria-modal="true" aria-label="变更预览">
+          <section className="modal preview-modal" role="dialog" aria-modal="true" aria-label="变更审查">
             <header className="modal-header">
               <h2>
                 {assetPlan.force
                   ? assetPlan.action === "uninstall"
-                    ? "强制卸载预览"
-                    : "覆盖修复预览"
-                  : `${ACTION_VERBS[assetPlan.action]}预览`}{" "}
+                    ? "强制卸载审查"
+                    : "覆盖修复审查"
+                  : `${ACTION_VERBS[assetPlan.action]}变更审查`}{" "}
                 · {TOOL_LABELS[assetPlan.ideId as AssetIde] ?? assetPlan.ideId}
               </h2>
               <button type="button" className="icon-button" aria-label="关闭" disabled={busy} onClick={closeAssetPlanModal}>

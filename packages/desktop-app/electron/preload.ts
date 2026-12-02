@@ -1,6 +1,16 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type { AssetIde, BatchPluginUpdateItem, McpServerDefinitionV2, McpToolId } from "../src/types.ts";
 
 contextBridge.exposeInMainWorld("zhishu", {
+  planBatchPluginUpdate: (options?: { toolId?: AssetIde }) => ipcRenderer.invoke("assets:plan-batch-update", options),
+  applyBatchPluginUpdate: (items: BatchPluginUpdateItem[]) => ipcRenderer.invoke("assets:apply-batch-update", items),
+  discoverExternalMcps: (options?: { toolId?: McpToolId }) => ipcRenderer.invoke("mcp:discover-external", options),
+  checkStdioRuntime: (command: string) => ipcRenderer.invoke("mcp:check-runtime", command),
+  testMcpConnection: (definition: McpServerDefinitionV2, envValues?: Record<string, string>, options?: { allowSpawn?: boolean; timeoutMs?: number }) => ipcRenderer.invoke("mcp:test-connection", definition, envValues, options),
+  listDocs: () => ipcRenderer.invoke("docs:list"),
+  readDoc: (slug: string) => ipcRenderer.invoke("docs:read", slug),
+  searchDocs: (query: string) => ipcRenderer.invoke("docs:search", query),
+  openDocsWindow: (slug?: string) => ipcRenderer.invoke("docs:open-window", slug),
   listUserAssets: () => ipcRenderer.invoke("assets:list"),
   inspectLegacyAssets: () => ipcRenderer.invoke("assets:inspect-legacy"),
   adoptLegacyAssets: (keys?: string[]) => ipcRenderer.invoke("assets:adopt-legacy", keys),
@@ -18,8 +28,14 @@ contextBridge.exposeInMainWorld("zhishu", {
   listInstalledMcps: () => ipcRenderer.invoke("mcp:list"),
   inspectLegacyMcps: () => ipcRenderer.invoke("mcp:inspect-legacy"),
   adoptLegacyMcps: (keys?: string[]) => ipcRenderer.invoke("mcp:adopt-legacy", keys),
-  previewMcp: (action: string, serverId: string, toolId: string, envValues?: Record<string, string>, force?: boolean) =>
-    ipcRenderer.invoke("mcp:preview", action, serverId, toolId, envValues, force),
+  previewMcp: (
+    action: string,
+    serverId: string,
+    toolId: string,
+    envValues?: Record<string, string>,
+    force?: boolean,
+    credentialMode?: "inline_local" | "env_ref",
+  ) => ipcRenderer.invoke("mcp:preview", action, serverId, toolId, envValues, force, credentialMode),
   applyMcp: (token: string) => ipcRenderer.invoke("mcp:apply", token),
   forgetMcp: (toolId: string, id: string) => ipcRenderer.invoke("mcp:forget", toolId, id),
   clearMcpPreview: () => ipcRenderer.invoke("mcp:clear-preview"),

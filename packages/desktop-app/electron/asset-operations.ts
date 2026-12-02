@@ -24,7 +24,8 @@ import {
   type UserAssetPreview,
   type UserAssetReceipt,
 } from "../../core/src/user-assets.ts";
-import { computeCanonicalSourceDigest, type PluginLibrary } from "./plugin-library.ts";
+import { computeCanonicalSourceDigest, PRESET_ORDER, type PluginLibrary } from "./plugin-library.ts";
+import type { BatchPluginUpdatePlan, BatchPluginUpdateResult, BatchPluginUpdateItem } from "../src/types.ts";
 
 export type UserAssetIde = "codex" | "antigravity" | "traework" | "generic";
 export type InstalledUserAsset = UserAssetReceipt & {
@@ -62,6 +63,14 @@ type Options = {
   findCli?: typeof findCodexCli;
   legacyReceiptDirs?: string[];
 };
+type PendingAssetPlan = {
+  preview: UserAssetPreview;
+  delivery: UserAssetDelivery;
+  name: string;
+  sourceFiles: Map<string, Buffer>;
+  previous?: UserAssetReceipt;
+  force?: boolean;
+};
 
 const SUPPORTED_IDES: readonly UserAssetIde[] = ["codex", "antigravity", "traework", "generic"];
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/;
@@ -76,6 +85,18 @@ function isValidManagedFiles(value: unknown): value is Record<string, string> {
   const entries = Object.entries(value);
   if (entries.length === 0) return false;
   return entries.every(([file, digest]) => Boolean(file) && typeof digest === "string" && digest.startsWith("sha256:"));
+}
+
+function batchFailure(error: unknown): { code: string; reason: string; drifted: boolean } {
+  const message = error instanceof Error ? error.message : "";
+  const rawCode = (error as NodeJS.ErrnoException | null)?.code;
+  const code = typeof rawCode === "string" && /^[A-Z][A-Z0-9_]{0,40}$/.test(rawCode) ? rawCode : "UPDATE_FAILED";
+  const drifted = /变化|修改|漂移|冲突|链接|停用|缺失/.test(message);
+  // 批量结果不透传解析器原文、子进程错误输出或任意源文件内容。
+  const reason = drifted ? "目标、来源或宿主状态在审查后变化，已阻断覆盖，请重新审查"
+    : /操作.*(?:进行|结束)/.test(message) ? "另一个资产操作尚未结束，请稍后重试"
+    : `目标更新失败（${code}），请检查权限、来源与宿主状态后重试`;
+  return { code, reason, drifted };
 }
 
 async function copyFilesAtomically(destination: string, files: Map<string, Buffer>): Promise<void> {
@@ -102,14 +123,8 @@ export class AssetOperations {
   private userHome: string;
   private codexHome: string;
   private host?: CodexPluginHost;
-  private pending?: {
-    preview: UserAssetPreview;
-    delivery: UserAssetDelivery;
-    name: string;
-    sourceFiles: Map<string, Buffer>;
-    previous?: UserAssetReceipt;
-    force?: boolean;
-  };
+  private pending?: PendingAssetPlan;
+  private batchPlans = new Map<string, PendingAssetPlan>();
   private queue: Promise<unknown> = Promise.resolve();
   private mutating = false;
   private cliCache?: { value: string | undefined; expiresAt: number };
@@ -349,6 +364,7 @@ export class AssetOperations {
               destination: candidateDir,
               sourceKey: `${dir.name}@${manifest.version}`,
               sourceDigest: computeCanonicalSourceDigest(files),
+              sourceOrigin: "official",
               managedFiles,
               ...(managedModes ? { managedModes } : {}),
             };
@@ -425,9 +441,9 @@ export class AssetOperations {
     });
   }
 
-  private async listUnlocked(): Promise<InstalledUserAsset[]> {
+  private async listUnlocked(onInvalid?: (ideId: string, id: string) => void, ideFilter?: UserAssetIde): Promise<InstalledUserAsset[]> {
     const result: InstalledUserAsset[] = [];
-    const records = await this.store.list();
+    const records = await this.store.list(onInvalid, ideFilter);
     let discovered: Awaited<ReturnType<typeof discoverCodexSkills>> | undefined;
     if (records.some((item) => item.kind === "skill" && item.target.ideId === "codex")) {
       const binary = await this.resolveCodexCli();
@@ -468,6 +484,7 @@ export class AssetOperations {
 
   async clearPreview(): Promise<void> {
     this.pending = undefined;
+    this.batchPlans.clear();
     this.store.clearPending();
   }
 
@@ -487,13 +504,22 @@ export class AssetOperations {
     installedId?: string,
     options: { force?: boolean } = {},
   ): Promise<UserAssetPreview> {
-    return this.serialized(async () => {
+    return this.serialized(() => {
+      this.batchPlans.clear();
+      return this.previewUnlocked(action, key, ide, installedId, options);
+    });
+  }
+
+  private async previewUnlocked(
+    action: UserAssetPreview["action"], key: string, ide: UserAssetIde, installedId?: string,
+    options: { force?: boolean; retainPending?: boolean } = {},
+  ): Promise<UserAssetPreview> {
       this.pending = undefined;
       const force = options.force === true;
       if (!["install", "update", "uninstall"].includes(action) || !SUPPORTED_IDES.includes(ide)) {
         throw new Error("资产操作或目标软件无效");
       }
-      const allInstalled = await this.store.list();
+      const allInstalled = await this.store.list(options.retainPending ? () => {} : undefined, options.retainPending ? ide : undefined);
       const previous = allInstalled.find((item) => item.id === installedId && item.target.ideId === ide);
       if (action !== "install" && !previous) throw new Error("请从已安装列表选择内容");
       let delivery: UserAssetDelivery;
@@ -621,22 +647,33 @@ export class AssetOperations {
           destination,
           sourceKey: key,
           sourceDigest: source.sourceDigest,
+          sourceOrigin: source.preset ? "official" : "local",
           files,
         };
       }
-      const preview = await this.store.preview(action, ide, delivery, { allowConflictOverride: force });
+      const preview = await this.store.preview(action, ide, delivery, { allowConflictOverride: force, retainPending: options.retainPending });
       if (previous?.host && !force) {
         const host = await this.codexHost();
         if (host) preview.conflicts.push(...await host.validate(name, previous));
       }
       this.pending = { preview, delivery, name, sourceFiles, previous, force };
       return preview;
-    });
   }
 
   async apply(token: string): Promise<InstalledUserAsset[]> {
     return this.serialized(async () => {
-      const pending = this.pending;
+      await this.applyUnlocked(token, this.pending);
+      return this.listUnlocked();
+    });
+  }
+
+  private reviewedPlan(token: string): PendingAssetPlan {
+    const pending = this.pending;
+    if (!pending || pending.preview.token !== token) throw new Error("预览已失效，请重新审查");
+    return pending;
+  }
+
+  private async applyUnlocked(token: string, pending?: PendingAssetPlan): Promise<void> {
       if (!pending || token !== pending.preview.token) throw new Error("预览已失效，请重新预览");
       const { preview, delivery, name, previous, sourceFiles, force } = pending;
       if (preview.action !== "uninstall" && (await this.library.snapshot(delivery.sourceKey)).receipt.sourceDigest !== delivery.sourceDigest) {
@@ -686,7 +723,87 @@ export class AssetOperations {
           : undefined,
       );
       this.pending = undefined;
-      return this.listUnlocked();
+  }
+
+  /** 审查冻结来源与目标快照，只纳入官方岗位插件，排除本地导入的 Skill。 */
+  async planBatchPluginUpdate(options: { toolId?: UserAssetIde } = {}): Promise<BatchPluginUpdatePlan> {
+    if (!isPlainObject(options) || (options.toolId !== undefined && !SUPPORTED_IDES.includes(options.toolId))) throw new Error("批量更新目标软件无效");
+    return this.serialized(async () => {
+      this.pending = undefined;
+      this.batchPlans.clear();
+      this.store.clearPending();
+      const result: BatchPluginUpdatePlan = { candidates: [], skippedDrifted: [] };
+      const catalog = (await this.library.list()).filter((item) => item.preset === true && item.kind === "capability-plugin" && (PRESET_ORDER as readonly string[]).includes(item.name));
+      const installed = await this.listUnlocked((ideId, id) => {
+        const source = catalog.find((item) => `plugin-${item.name}` === id);
+        if (source && SUPPORTED_IDES.includes(ideId as UserAssetIde) && (!options.toolId || ideId === options.toolId)) result.skippedDrifted.push({ pluginId: id, toolId: ideId as UserAssetIde, title: source.title, reason: "安装回执损坏或不可安全读取，禁止批量覆盖" });
+      }, options.toolId);
+      for (const receipt of installed) {
+        const toolId = receipt.target.ideId as UserAssetIde;
+        if (options.toolId && toolId !== options.toolId) continue;
+        if (receipt.kind !== "capability-plugin" || !SUPPORTED_IDES.includes(toolId)) continue;
+        const name = receipt.id.replace(/^plugin-/, "");
+        const sources = catalog.filter((item) => item.name === name);
+        const official = receipt.sourceOrigin === "official" || (receipt.sourceOrigin === undefined && sources.some((item) => item.key === receipt.sourceKey && item.sourceDigest === receipt.sourceDigest));
+        if (!official) continue;
+        const skip = (reason: string): void => { result.skippedDrifted.push({ pluginId: receipt.id, title: receipt.title, toolId, reason }); };
+        if (receipt.issues.length) { skip(receipt.issues.join("；")); continue; }
+        if (!sources.length) { skip("官方来源缺失或未通过校验，禁止批量覆盖"); continue; }
+        // 官方目录保留历史快照，选择最高稳定版本，禁止批量降级。
+        const stable = sources.filter((item) => /^\d+\.\d+\.\d+$/.test(item.version));
+        const compare = (a: string, b: string): number => {
+          const aa = a.split(".").map(Number), bb = b.split(".").map(Number);
+          for (let i = 0; i < 3; i++) { const delta = (aa[i] ?? 0) - (bb[i] ?? 0); if (delta) return delta; }
+          return 0;
+        };
+        const latest = stable.sort((a, b) => compare(b.version, a.version))[0];
+        if (!latest || compare(latest.version, receipt.version) < 0 || (latest.version === receipt.version && latest.sourceDigest === receipt.sourceDigest)) continue;
+        try {
+          const preview = await this.previewUnlocked("update", latest.key, toolId, receipt.id, { retainPending: true });
+          if (preview.conflicts.length) { skip(preview.conflicts.join("；")); continue; }
+          const pending = this.reviewedPlan(preview.token);
+          this.batchPlans.set(`${receipt.id}:${toolId}`, pending);
+          const summary = { added: preview.changes.filter((item) => item.action === "add").length, modified: preview.changes.filter((item) => item.action === "modify").length, removed: preview.changes.filter((item) => item.action === "remove").length };
+          let candidate = result.candidates.find((item) => item.pluginId === receipt.id);
+          if (!candidate) {
+            candidate = { pluginId: receipt.id, title: latest.title, fromVersion: receipt.version, toVersion: latest.version, targets: [], summary: { added: 0, modified: 0, removed: 0 } };
+            result.candidates.push(candidate);
+          }
+          candidate.targets.push({ toolId, fromVersion: receipt.version, toVersion: latest.version, planToken: preview.token, summary, changes: preview.changes, retainedPaths: preview.retainedPaths });
+          candidate.fromVersion = [...new Set(candidate.targets.map((item) => item.fromVersion))].join(" / ");
+          for (const key of ["added", "modified", "removed"] as const) candidate.summary[key] += summary[key];
+        } catch (error) { skip(batchFailure(error).reason); }
+      }
+      this.pending = undefined;
+      return result;
+    });
+  }
+
+  /** 各目标独立提交；失败保留已审计划供重试，不回滚其他已成功目标。 */
+  async applyBatchPluginUpdate(items: BatchPluginUpdateItem[]): Promise<BatchPluginUpdateResult> {
+    if (!Array.isArray(items) || items.length === 0 || items.length > 100 || items.some((item) => !isPlainObject(item) || typeof item.pluginId !== "string" || !SUPPORTED_IDES.includes(item.toolId))) throw new Error("请选择有效的批量更新项");
+    return this.serialized(async () => {
+      const result: BatchPluginUpdateResult = { succeeded: [], failed: [], skippedDrifted: [] };
+      for (const item of new Map(items.map((entry) => [`${entry.pluginId}:${entry.toolId}`, entry])).values()) {
+        const key = `${item.pluginId}:${item.toolId}`;
+        const pending = this.batchPlans.get(key);
+        if (!pending) { result.failed.push({ ...item, title: item.pluginId, reason: "更新审查已失效，请重新检查更新", code: "PLAN_EXPIRED" }); continue; }
+        const base = { pluginId: item.pluginId, toolId: item.toolId, title: pending.preview.title };
+        try {
+          await this.applyUnlocked(pending.preview.token, pending);
+          result.succeeded.push({ ...base, fromVersion: pending.previous!.version, toVersion: pending.preview.version });
+          this.batchPlans.delete(key);
+        } catch (error) {
+          const failure = batchFailure(error);
+          if (failure.drifted) {
+            result.skippedDrifted.push({ ...base, reason: failure.reason });
+            this.batchPlans.delete(key);
+          } else {
+            result.failed.push({ ...base, reason: failure.reason, code: failure.code });
+          }
+        }
+      }
+      return result;
     });
   }
 }

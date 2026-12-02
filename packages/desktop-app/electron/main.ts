@@ -9,6 +9,8 @@ import { PluginUpdates } from "./plugin-updates.ts";
 import type { PluginInspection } from "./plugin-library.ts";
 import { AssetOperations, type UserAssetIde } from "./asset-operations.ts";
 import { McpOperations } from "./mcp-operations.ts";
+import { DocsService } from "./docs-service.ts";
+import type { BatchPluginUpdateItem } from "../src/types.ts";
 import { RuleLibrary } from "./rule-library.ts";
 import { ImprovementLibrary } from "./improvement-library.ts";
 import { ImprovementOperations } from "./improvement-operations.ts";
@@ -20,6 +22,7 @@ import { electronFetch } from "./electron-fetch.ts";
 import {
   findLatestRelease,
   loadProjectConfig,
+  assertMcpServerDefinition,
   type McpServerDefinition,
   type McpToolId,
 } from "../../core/src/index.ts";
@@ -30,6 +33,7 @@ const operations = new DesktopOperations(
 );
 app.setName("智枢");
 let window: BrowserWindow | undefined;
+let docsWindow: BrowserWindow | undefined;
 let selectedProject: string | undefined;
 let activeFileTasks = 0;
 let didInitialUpdateCheck = false;
@@ -42,6 +46,7 @@ let pluginUpdates: PluginUpdates;
 let pluginInspection: PluginInspection | undefined;
 let assetOperations: AssetOperations;
 let mcpOperations: McpOperations;
+let docsService: DocsService;
 let toolInspector: ToolInspector;
 let ruleLibrary: RuleLibrary;
 let evolutionOperations: EvolutionOperations;
@@ -73,6 +78,8 @@ const MUTATING_CHANNELS = new Set([
   "assets:adopt-legacy",
   "assets:preview",
   "assets:apply",
+  "assets:plan-batch-update",
+  "assets:apply-batch-update",
   "assets:forget",
   "mcp:save-custom",
   "mcp:remove-custom",
@@ -80,6 +87,7 @@ const MUTATING_CHANNELS = new Set([
   "mcp:preview",
   "mcp:apply",
   "mcp:forget",
+  "mcp:test-connection",
   "improvements:import",
   "improvements:start",
   "improvements:cancel",
@@ -151,6 +159,21 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseMcpEnv(value: unknown): Record<string, string> {
+  if (value === undefined) return {};
+  if (!isObject(value) || Object.keys(value).length > 100 || Object.entries(value).some(([key, item]) => ["__proto__", "constructor", "prototype"].includes(key) || typeof item !== "string" || item.length > 16_384)) throw new Error("MCP 参数无效");
+  return value as Record<string, string>;
+}
+
+/** 旧页面仅识别 http；在 IPC 目录输出中保留与新协议等价的兼容别名。 */
+function legacyMcpCatalog(items: McpServerDefinition[]): Array<Omit<McpServerDefinition, "transport"> & { transport: "stdio" | "http" }> {
+  return items.map((item) => ({ ...item, transport: item.transport === "stdio" ? "stdio" : "http" }));
+}
+
 function parseRuleSource(value: unknown): RuleSourceChoice | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -170,7 +193,9 @@ function parseRuleSource(value: unknown): RuleSourceChoice | undefined {
 function registerHandlers(): void {
   const guarded = <T extends unknown[]>(channel: string, action: (...args: T) => Promise<unknown>): void => {
     ipcMain.handle(channel, async (event, ...args) => {
-      if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) {
+      const senderWindow = window && !window.isDestroyed() && event.sender === window.webContents ? window
+        : docsWindow && !docsWindow.isDestroyed() && event.sender === docsWindow.webContents ? docsWindow : undefined;
+      if (!senderWindow || event.senderFrame !== senderWindow.webContents.mainFrame || (senderWindow === docsWindow && !["docs:list", "docs:read", "docs:search", "docs:open-window"].includes(channel))) {
         throw new Error("请求来源不正确");
       }
       const isMutating = MUTATING_CHANNELS.has(channel);
@@ -263,6 +288,14 @@ function registerHandlers(): void {
     return pluginLibrary.exportTraeWork(key, result.filePath);
   });
   guarded("assets:list", () => assetOperations.list());
+  guarded("assets:plan-batch-update", (options?: unknown) => {
+    if (options !== undefined && (!isObject(options) || Object.keys(options).some((key) => key !== "toolId") || (options.toolId !== undefined && !VALID_USER_ASSET_IDES.has(options.toolId as UserAssetIde)))) throw new Error("批量更新参数无效");
+    return assetOperations.planBatchPluginUpdate(options as { toolId?: UserAssetIde } | undefined);
+  });
+  guarded("assets:apply-batch-update", (items: unknown) => {
+    if (!Array.isArray(items) || !items.length || items.length > 100 || items.some((item) => !isObject(item) || typeof item.pluginId !== "string" || !VALID_USER_ASSET_IDES.has(item.toolId as UserAssetIde) || Object.keys(item).some((key) => !["pluginId", "toolId"].includes(key)))) throw new Error("批量更新项无效");
+    return assetOperations.applyBatchPluginUpdate(items as BatchPluginUpdateItem[]);
+  });
   guarded("assets:inspect-legacy", () => assetOperations.inspectLegacy());
   guarded("assets:adopt-legacy", (keys?: unknown) => {
     if (keys !== undefined && !isStringArray(keys)) {
@@ -315,7 +348,36 @@ function registerHandlers(): void {
     const tools = await toolInspector.inspect(assets, mcps);
     return { tools, assets, mcps, legacyAssets, legacyMcps };
   });
-  guarded("mcp:catalog", () => mcpOperations.listCatalog());
+  guarded("mcp:catalog", async () => legacyMcpCatalog(await mcpOperations.listCatalog()));
+  guarded("mcp:discover-external", (options?: unknown) => {
+    if (options !== undefined && (!isObject(options) || Object.keys(options).some((key) => key !== "toolId") || (options.toolId !== undefined && options.toolId !== "codex" && options.toolId !== "antigravity"))) throw new Error("MCP 探测参数无效");
+    return mcpOperations.discoverExternalMcps(options as { toolId?: McpToolId } | undefined);
+  });
+  guarded("mcp:check-runtime", (command: unknown) => {
+    if (typeof command !== "string" || !command || command.length > 4096) throw new Error("运行时命令无效");
+    return mcpOperations.checkStdioRuntime(command);
+  });
+  guarded("mcp:test-connection", (definition: unknown, envValues?: unknown, options?: unknown) => {
+    assertMcpServerDefinition(definition);
+    if (options !== undefined && (!isObject(options) || Object.keys(options).some((key) => !["allowSpawn", "timeoutMs"].includes(key)) || (options.allowSpawn !== undefined && typeof options.allowSpawn !== "boolean") || (options.timeoutMs !== undefined && (!Number.isInteger(options.timeoutMs) || Number(options.timeoutMs) < 1 || Number(options.timeoutMs) > 30_000)))) throw new Error("MCP 测试参数无效");
+    return mcpOperations.testMcpConnection(definition, parseMcpEnv(envValues), options as { allowSpawn?: boolean; timeoutMs?: number } | undefined);
+  });
+  guarded("docs:list", () => docsService.list());
+  guarded("docs:read", (slug: unknown) => {
+    if (typeof slug !== "string") throw new Error("文档标识无效");
+    return docsService.read(slug);
+  });
+  guarded("docs:search", (query: unknown) => {
+    if (typeof query !== "string") throw new Error("文档搜索参数无效");
+    return docsService.search(query);
+  });
+  guarded("docs:open-window", async (slug?: unknown) => {
+    if (slug !== undefined) {
+      if (typeof slug !== "string") throw new Error("文档标识无效");
+      await docsService.read(slug);
+    }
+    await openDocsWindow(slug as string | undefined);
+  });
   guarded("mcp:save-custom", (definition: unknown, updateExisting?: unknown) => {
     if (typeof definition !== "object" || definition === null || Array.isArray(definition)) {
       throw new Error("自定义 MCP 定义无效");
@@ -323,11 +385,11 @@ function registerHandlers(): void {
     if (updateExisting !== undefined && typeof updateExisting !== "boolean") {
       throw new Error("自定义 MCP 保存选项无效");
     }
-    return mcpOperations.saveCustomServer(definition as McpServerDefinition, { updateExisting: updateExisting === true });
+    return mcpOperations.saveCustomServer(definition as McpServerDefinition, { updateExisting: updateExisting === true }).then(legacyMcpCatalog);
   });
   guarded("mcp:remove-custom", (id: unknown) => {
     if (typeof id !== "string" || !id) throw new Error("MCP 标识无效");
-    return mcpOperations.removeCustomServer(id);
+    return mcpOperations.removeCustomServer(id).then(legacyMcpCatalog);
   });
   guarded("mcp:list", () => mcpOperations.listInstalled());
   guarded("mcp:inspect-legacy", () => mcpOperations.inspectLegacy());
@@ -337,11 +399,12 @@ function registerHandlers(): void {
     }
     return mcpOperations.adoptLegacy(keys);
   });
-  guarded("mcp:preview", (action: unknown, serverId: unknown, toolId: unknown, envValues?: unknown, force?: unknown) => {
+  guarded("mcp:preview", (action: unknown, serverId: unknown, toolId: unknown, envValues?: unknown, force?: unknown, credentialMode?: unknown) => {
     if (typeof action !== "string" || !["install", "update", "uninstall"].includes(action) ||
       typeof serverId !== "string" || !serverId ||
       (toolId !== "antigravity" && toolId !== "codex") ||
-      (force !== undefined && typeof force !== "boolean")) {
+      (force !== undefined && typeof force !== "boolean") ||
+      (credentialMode !== undefined && credentialMode !== "inline_local" && credentialMode !== "env_ref")) {
       throw new Error("MCP 预览参数无效");
     }
     const parsedEnv: Record<string, string> = {};
@@ -359,7 +422,7 @@ function registerHandlers(): void {
       serverId,
       toolId as McpToolId,
       parsedEnv,
-      { force: force === true },
+      { force: force === true, credentialMode },
     );
   });
   guarded("mcp:apply", (token: unknown) => {
@@ -482,6 +545,27 @@ function loadAppIcon(): Electron.NativeImage | undefined {
   const filename = process.platform === "darwin" ? "icon-mac.png" : "icon.png";
   const icon = nativeImage.createFromPath(path.join(__dirname, "../assets", filename));
   return icon.isEmpty() ? undefined : icon;
+}
+
+/** 共享应用来源、默认会话和 preload，发送方守卫只给副窗开放文档 IPC。 */
+async function openDocsWindow(slug?: string): Promise<void> {
+  if (docsWindow && !docsWindow.isDestroyed()) {
+    if (slug) await docsWindow.loadFile(path.join(__dirname, "../dist/index.html"), { query: { view: "docs", slug } });
+    if (docsWindow.isMinimized()) docsWindow.restore();
+    docsWindow.show();
+    docsWindow.focus();
+    return;
+  }
+  docsWindow = new BrowserWindow({
+    width: 1000, height: 780, minWidth: 760, minHeight: 560, show: false, title: "智枢 · 产品文档",
+    webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  const opened = docsWindow;
+  opened.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  opened.webContents.on("will-navigate", (event) => event.preventDefault());
+  opened.once("ready-to-show", () => opened.show());
+  opened.on("closed", () => { if (docsWindow === opened) docsWindow = undefined; });
+  await opened.loadFile(path.join(__dirname, "../dist/index.html"), { query: { view: "docs", ...(slug ? { slug } : {}) } });
 }
 
 function createWindow(): void {
@@ -616,8 +700,13 @@ if (!app.requestSingleInstanceLock()) {
       path.join(app.getPath("userData"), "mcp-assets"),
       developmentProfile
         ? { ...profilePaths, legacyReceiptDirs: [path.join(developmentProfile, "legacy-mcp-receipts")] }
-        : profilePaths,
+        : { ...profilePaths, fetch: electronFetch },
     );
+    docsService = new DocsService({
+      sourceDir: app.isPackaged ? path.join(process.resourcesPath, "docs") : path.resolve(__dirname, "../../../项目文档/产品文档/官方产品文档"),
+      ...(developmentProfile ? { devProfile: developmentProfile } : {}),
+    });
+    await docsService.syncAiDocsToHome();
     toolInspector = new ToolInspector(profilePaths);
     ruleLibrary = new RuleLibrary(path.join(app.getPath("userData"), "rule-library"));
     const evolutionStateDir =
@@ -636,7 +725,7 @@ if (!app.requestSingleInstanceLock()) {
     startEvolutionWatchers(evolutionStateDir);
     registerHandlers();
     createWindow();
-    app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+    app.on("activate", () => { if (!window || window.isDestroyed()) createWindow(); });
   });
 
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });

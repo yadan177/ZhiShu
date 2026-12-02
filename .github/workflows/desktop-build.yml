@@ -9,6 +9,7 @@ on:
       - 'packages/core/**'
       - 'adapters/**'
       - 'plugins/**'
+      - '项目文档/产品文档/官方产品文档/**'
       - 'package-lock.json'
 
 permissions:

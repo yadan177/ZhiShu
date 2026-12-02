@@ -1,4 +1,9 @@
 import type { Improvement } from "../../core/src/improvements";
+import type { McpConnectionResult, McpDiscoveryResult, StdioRuntimeResult } from "../../core/src/mcp";
+import type { McpServerDefinition as CanonicalMcpDefinition } from "../../core/src/mcp";
+export type { McpConnectionResult, McpDiscoveryResult, StdioRuntimeResult, ExternalMcpRecord } from "../../core/src/mcp";
+/** 阶段 1 的完整输入模型；旧 React 目录继续消费兼容的 http 别名。 */
+export type McpServerDefinitionV2 = CanonicalMcpDefinition;
 export type { Improvement, ImprovementFile, ImprovementReview } from "../../core/src/improvements";
 export type AssetIde = "codex" | "antigravity" | "traework" | "generic";
 export type McpToolId = "antigravity" | "codex";
@@ -16,7 +21,10 @@ export interface McpServerDefinition {
   id: string;
   title: string;
   version: string;
-  transport: "stdio" | "http";
+  transport: "stdio" | "streamable-http" | "http";
+  authMode?: "none" | "env_secret" | "http_header" | "oauth_host";
+  credentialMode?: "inline_local" | "env_ref";
+  fingerprints?: string[];
   command?: string;
   args?: string[];
   url?: string;
@@ -31,7 +39,7 @@ export interface InstalledMcpRecord {
   version: string;
   toolId: McpToolId;
   targetPath: string;
-  transport: "stdio" | "http";
+  transport: "stdio" | "streamable-http" | "http";
   installedAt: string;
   managedEntryDigest: string;
   envKeys: string[];
@@ -105,7 +113,7 @@ export interface LegacyMcpCandidate {
   id: string;
   title: string;
   version: string;
-  transport: "stdio" | "http";
+  transport: "stdio" | "streamable-http" | "http";
   targetPath: string;
   originLabel: string;
   issues: string[];
@@ -138,6 +146,12 @@ export interface UserAssetPlan {
 }
 
 export interface AssetsApi {
+  planBatchPluginUpdate(options?: { toolId?: AssetIde }): Promise<BatchPluginUpdatePlan>;
+  /** 必须先审查批量计划，失败目标可用同一插件与终端组合重试。 */
+  applyBatchPluginUpdate(items: BatchPluginUpdateItem[]): Promise<BatchPluginUpdateResult>;
+  discoverExternalMcps(options?: { toolId?: McpToolId }): Promise<McpDiscoveryResult>;
+  checkStdioRuntime(command: string): Promise<StdioRuntimeResult>;
+  testMcpConnection(definition: McpServerDefinitionV2, envValues?: Record<string, string>, options?: { allowSpawn?: boolean; timeoutMs?: number }): Promise<McpConnectionResult>;
   listPluginImports(): Promise<PluginSource[]>;
   checkPluginUpdates?(force?: boolean): Promise<{ version?: string; checkedAt?: string; error?: string }>;
   readPluginSkill?(key: string, skillSlug: string): Promise<{ slug: string; title: string; content: string }>;
@@ -160,7 +174,7 @@ export interface AssetsApi {
   inspectTools(): Promise<ToolInspection[]>;
   getToolsSnapshot?(): Promise<ToolsSnapshot>;
   listMcpCatalog(): Promise<McpServerDefinition[]>;
-  saveCustomMcp(definition: McpServerDefinition, updateExisting?: boolean): Promise<McpServerDefinition[]>;
+  saveCustomMcp(definition: McpServerDefinitionV2, updateExisting?: boolean): Promise<McpServerDefinition[]>;
   removeCustomMcp(id: string): Promise<McpServerDefinition[]>;
   listInstalledMcps(): Promise<InstalledMcpRecord[]>;
   inspectLegacyMcps?(): Promise<LegacyMcpCandidate[]>;
@@ -171,6 +185,7 @@ export interface AssetsApi {
     toolId: McpToolId,
     envValues?: Record<string, string>,
     force?: boolean,
+    credentialMode?: "inline_local" | "env_ref",
   ): Promise<McpPreview>;
   applyMcp(token: string): Promise<InstalledMcpRecord[]>;
   forgetMcp?(toolId: McpToolId, id: string): Promise<InstalledMcpRecord[]>;
@@ -180,7 +195,7 @@ export interface AssetsApi {
 export type PlatformChoice = "codex" | "antigravity" | "trae" | "qoder" | "cursor" | "workbuddy";
 export type RuleMode = "install" | "update" | "uninstall";
 export type PreviewKind = RuleMode | "repair" | "force-uninstall";
-export type ActiveView = "projects" | "rules" | "assets" | "tools" | "imports" | "evolution";
+export type ActiveView = "overview" | "projects" | "rules" | "assets" | "tools" | "imports" | "evolution" | "docs";
 
 export type EvolutionChannel = "session-capture" | "overrides-promotion" | "docs-watch";
 export type EvolutionTargetKind = "rule" | "skill";
@@ -537,6 +552,10 @@ export interface SourceTestResult {
 }
 
 export type DesktopApi = AssetsApi & {
+  listDocs(): Promise<DocsListResult>;
+  readDoc(slug: string): Promise<OfficialDoc>;
+  searchDocs(query: string): Promise<DocSearchHit[]>;
+  openDocsWindow(slug?: string): Promise<void>;
   listEvolutionProposals(): Promise<EvolutionListResult>;
   listImprovements(): Promise<Improvement[]>;
   inspectEvolutionReviewer(): Promise<{ available: boolean; label: string; detail: string }>;
@@ -572,6 +591,38 @@ export type DesktopApi = AssetsApi & {
   openSoftwareDownload(): Promise<void>;
   onSoftwareUpdate(listener: (state: SoftwareUpdateState) => void): () => void;
 };
+
+export interface BatchPluginUpdateItem { pluginId: string; toolId: AssetIde }
+export interface BatchUpdateSkip extends BatchPluginUpdateItem { title: string; reason: string }
+export interface BatchUpdateSummary { added: number; modified: number; removed: number }
+export interface BatchPluginUpdatePlan {
+  candidates: Array<{
+    pluginId: string; title: string; fromVersion: string; toVersion: string;
+    summary: BatchUpdateSummary;
+    targets: Array<{
+      toolId: AssetIde; fromVersion: string; toVersion: string; planToken: string;
+      summary: BatchUpdateSummary; changes: UserAssetPlan["changes"]; retainedPaths: string[];
+    }>;
+  }>;
+  skippedDrifted: BatchUpdateSkip[];
+}
+export interface BatchPluginUpdateResult {
+  succeeded: Array<BatchPluginUpdateItem & { title: string; fromVersion: string; toVersion: string }>;
+  failed: Array<BatchUpdateSkip & { code: string }>;
+  skippedDrifted: BatchUpdateSkip[];
+}
+
+export interface OfficialDocMetadata { slug: string; filename: string; title: string; summary: string; keywords: string[] }
+export interface OfficialDoc extends OfficialDocMetadata { markdown: string; localPath: string }
+export interface DocsSyncStatus {
+  status: "not-synced" | "synced" | "blocked" | "error";
+  targetDir: string;
+  updated: string[];
+  unchanged: string[];
+  message?: string;
+}
+export interface DocsListResult { documents: OfficialDocMetadata[]; aiIndexPath: string; sync: DocsSyncStatus }
+export interface DocSearchHit { document: OfficialDocMetadata; snippet: string }
 
 declare global {
   interface Window {

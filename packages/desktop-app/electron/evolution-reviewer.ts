@@ -86,9 +86,11 @@ export class CodexReviewRunner implements ReviewRunner {
           const pid = child.pid; if (!pid) return;
           if (process.platform === "win32") {
             // cmd/tool 子进程可能继续写入；终止整个任务树后再允许下一次审核。
-            void exec("taskkill", ["/PID", String(pid), "/T", "/F"], { timeout: 5000 }).catch(() => child.kill("SIGKILL"));
+            void Promise.resolve().then(() => exec("taskkill", ["/PID", String(pid), "/T", "/F"], { timeout: 5000 })).catch(() => child.kill("SIGKILL"));
           } else {
-            void exec("ps", ["-axo", "pid=,ppid="], { timeout: 2000, maxBuffer: 2 * 1024 * 1024 }).then(({ stdout }) => {
+            // 沙箱拒绝 spawn 时，Node 的 promisify(execFile) 也可能同步抛错。
+            // 将此拒绝纳入原有进程组清理分支，避免取消时跳过清理并挂起。
+            void Promise.resolve().then(() => exec("ps", ["-axo", "pid=,ppid="], { timeout: 2000, maxBuffer: 2 * 1024 * 1024 })).then(({ stdout }) => {
               const pairs = stdout.trim().split("\n").map((line) => line.trim().split(/\s+/).map(Number));
               const owned = new Set([pid]); let added = true;
               while (added) { added = false; for (const [descendant, parent] of pairs) if (descendant && parent && owned.has(parent) && !owned.has(descendant)) { owned.add(descendant); added = true; } }
