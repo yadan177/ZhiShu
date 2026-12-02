@@ -1,12 +1,12 @@
 # 变更记录
 
-## Unreleased
+## 2.4.2 (Desktop) - 2026-12-02
 
 ### Fixed
 - 修复 `2.4.1` 中 `textarea.form-input` 高权重选择器覆盖 `.capture-prompt` 导致「沉淀指引」弹窗提示词框被压缩为 84px 截断正文的问题，改为零权重提升的 `:where(textarea).form-input` 并将 `.capture-prompt` 扩展至 `410px` 完整展示全部 5 段提示词；同步优化弹窗初始焦点（不再给 `tabindex="-1"` 弹窗或只读文本域加默认蓝框）、按钮内联「已复制提示词」反馈，并统一「组织进化」页 `搜索改进包` 内嵌图标搜索框样式。
 
 ### Maintenance
-- 同步 `desktop-v2.4.1` 正式发布与阿里云国内通道 HTTPS 核验状态至技术文档索引、版本发布指南、产品需求文档、架构设计与仓库 `README.md`。
+- 同步 `desktop-v2.4.1` / `desktop-v2.4.2` 发布与验收状态至技术文档索引、版本发布指南、产品需求文档、架构设计与仓库 `README.md`。
 - 清理工作区残留临时目录（`.screenshots`）与 2 条已过期的历史 `git stash`；将 `codex/website-download-docs` 快进合并至 `feat/product-website` 并移除冗余分支及工作树，仓库最终仅保留 `main` 与 `feat/product-website`。
 
 ## 2.4.1 (Desktop) - 2026-12-02
